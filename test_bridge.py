@@ -1,114 +1,213 @@
-import unittest, tempfile, io, json, os
+import unittest, tempfile, io, threading
 from pathlib import Path
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
-import app, statement, tally
+import engine as e, statement, tally
 
 sample = Path("static/sample.xlsx").read_bytes()
-cfg = dict(
-    company="Demo & Co",
-    bank="HDFC",
-    auto=True,
-    rules=[
-        dict(text=t, side=s, ledger=l)
-        for t, s, l in [
-            ("lotus", "in", "Lotus"),
-            ("paper", "out", "Paper & Ink"),
-            ("charges", "out", "Fees"),
-        ]
-    ],
-)
+company = "Demo & Co"
+bank = "HDFC"
+ledgers = {
+    bank: "Bank Accounts",
+    "Cash": "Cash-in-Hand",
+    "Lotus": "Sundry Debtors",
+    "Paper & Ink": "Sundry Creditors",
+    "Fees": "Indirect Expenses",
+}
+rules = [
+    dict(text=t, side=s, ledger=l)
+    for t, s, l in [
+        ("lotus", "in", "Lotus"),
+        ("paper", "out", "Paper & Ink"),
+        ("charges", "out", "Fees"),
+    ]
+]
 
 
 class Tests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        app.DB = Path(self.temp.name) / "test.sqlite"
-        self.client = app.app.test_client()
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.j = e.Journal(Path(temp.name) / "bridge.sqlite")
+        self.data = statement.parse(sample)
+        self.stop = threading.Event()
         self.sent = []
-        self.reject = False
-        test = self
+        self.books = []
+        for name, fn in [
+            ("snapshot", lambda *args: (ledgers, self.books)),
+            ("tally.send", lambda data, port: self.sent.append(ET.fromstring(data))),
+        ]:
+            mock = patch("engine." + name, side_effect=fn)
+            mock.start()
+            self.addCleanup(mock.stop)
 
-        class FakeHTTP:
-            def __init__(self, *a, **kw):
-                pass
+    def review(self):
+        return e.review(self.data, company, bank, ledgers, rules, self.j, self.books)[0]
 
-            def request(self, method, path, data, headers):
-                xml = ET.fromstring(data)
-                if xml.findtext(".//COLLECTION/TYPE") == "Company":
-                    self.data = '<COMPANY NAME="Demo &amp; Co"/>'
-                elif xml.findtext(".//COLLECTION/TYPE") == "Ledger":
-                    self.data = '<LEDGER NAME="HDFC"><PARENT>Bank Accounts</PARENT></LEDGER><LEDGER NAME="Fees"/><LEDGER NAME="Lotus"/><LEDGER NAME="Paper &amp; Ink"/>'
-                else:
-                    test.sent.append(xml)
-                    self.data = (
-                        "<LINEERROR>Rejected</LINEERROR>"
-                        if test.reject
-                        else "<CREATED>1</CREATED><ERRORS>0</ERRORS>"
-                    )
-
-            def getresponse(self):
-                return self
-
-            status = 200
-
-            def read(self, n):
-                return ("<RESPONSE>" + self.data + "</RESPONSE>").encode()
-
-            def close(self):
-                pass
-
-        mock = patch.object(tally, "HTTPConnection", FakeHTTP)
-        mock.start()
-        self.addCleanup(mock.stop)
-
-    def call(self, path, data=sample, config=cfg):
-        return self.client.post(
-            "/api/" + path,
-            base_url=f"http://127.0.0.1:{app.PORT}",
-            headers={"X-Bridge": app.TOKEN},
-            data=dict(
-                file=(io.BytesIO(data), "test.xlsx"),
-                config=json.dumps(config),
-                choices=json.dumps(["Lotus", "Paper & Ink", "Fees"]),
-            ),
+    def post(self, rows=None, progress=lambda *_: None):
+        return e.post(
+            self.j,
+            self.data,
+            company,
+            bank,
+            9000,
+            rows or self.review(),
+            self.stop,
+            progress,
         )
 
-    def test_auto(self):
-        self.assertEqual(self.call("auto").status_code, 400)
-        self.assertEqual(self.call("save").status_code, 200)
-        response = self.call("auto")
-        self.assertEqual(response.json, {"posted": 3})
-        self.assertEqual(self.call("auto").status_code, 400)
+    def test_duplicate_protection(self):
+        self.post()
+        with self.assertRaises(ValueError):
+            self.post()
         self.assertEqual(len(self.sent), 3)
-        for xml, kind, bank in zip(
+        for xml, kind, value in zip(
             self.sent,
             ["Receipt", "Payment", "Payment"],
             ["-22500.00", "1250.00", "35.40"],
         ):
-            self.assertEqual(xml.findtext(".//SVCURRENTCOMPANY"), "Demo & Co")
+            self.assertEqual(xml.findtext(".//SVCURRENTCOMPANY"), company)
             self.assertEqual(xml.findtext(".//VOUCHERTYPENAME"), kind)
-            self.assertEqual(xml.findtext(".//AMOUNT"), bank)
+            self.assertEqual(xml.findtext(".//AMOUNT"), value)
             self.assertEqual(sum(float(n.text) for n in xml.iter("AMOUNT")), 0)
 
-    def test_error(self):
-        self.reject = True
-        self.assertIn("Rejected", self.call("post").json["error"])
-        self.assertEqual(self.call("post").status_code, 400)
+    def test_cancel_and_resume(self):
+        self.post(progress=lambda *_: self.stop.set())
         self.assertEqual(len(self.sent), 1)
-        self.assertEqual(self.call("preview").json["rows"][0]["status"], "pending")
+        self.assertEqual(self.j.events()[0][5], "Cancelled")
+        self.stop.clear()
+        self.post()
+        self.assertEqual(len(self.sent), 3)
+        self.assertEqual(
+            len(set(v.find(".//VOUCHER").get("REMOTEID") for v in self.sent)), 3
+        )
 
-    def test_unmatched(self):
-        self.call("save", config=dict(cfg, rules=cfg["rules"][:1]))
-        self.assertEqual(self.call("auto").status_code, 400)
+    def test_legacy_pending(self):
+        r = self.review()[0]
+        with self.j.open() as db:
+            db.execute(
+                "INSERT INTO history(id,status) VALUES (?,'pending')", (r["id"],)
+            )
+        self.j = e.Journal(self.j.path)
+        self.post()
+        self.assertEqual(len(self.sent), 2)
+        e.resolve(self.j, company, bank, self.review()[0], False)
+        self.post()
+        self.assertEqual(len(self.sent), 3)
+
+    def test_response_lost(self):
+        with patch("tally.send", side_effect=TimeoutError()):
+            with self.assertRaisesRegex(ValueError, "unconfirmed"):
+                self.post()
+        r = self.review()[0]
+        self.books = [dict(r, description="BB-" + r["id"][:12])]
+        pending = self.review()[0]
+        self.assertEqual(pending["status"], "Pending")
+        with self.assertRaises(ValueError):
+            e.resolve(self.j, company, bank, pending, False)
+        e.resolve(self.j, company, bank, pending, True)
+        self.post()
+        self.assertEqual(len(self.sent), 2)
+
+    def test_changed_books(self):
+        before = self.review()
+        self.books.append(before[0])
+        with self.assertRaises(ValueError):
+            self.post(before)
         self.assertFalse(self.sent)
 
-    def test_export(self):
+    def test_possible(self):
+        self.books.append(dict(self.review()[0], description="Unknown", reference=""))
+        self.assertEqual(self.review()[0]["status"], "Possible match")
+        self.post()
+        self.assertEqual(len(self.sent), 2)
+
+    def test_conflicts(self):
+        r = self.data["rows"][0]
         self.assertEqual(
-            len(ET.fromstring(self.call("export").data).findall(".//VOUCHER")), 3
+            e.propose(
+                r,
+                rules + [dict(text="stores", side="in", ledger="Conflict")],
+                ledgers,
+                bank,
+            )[1],
+            "Rule conflict",
+        )
+
+    def test_alternate_names(self):
+        row = dict(description="NEFT / Lotus Stores", amount="1.23")
+        self.assertEqual(
+            e.propose(row, [], {"Lotus Stores Pvt Ltd": ""}, bank),
+            ("Lotus Stores Pvt Ltd", "Similar name"),
+        )
+
+    def test_ledger_column(self):
+        data = statement.parse(
+            b"Date,Description,Debit,Credit,Counter Ledger\n1/5/25,Test,21,,New Vendor"
+        )
+        rows, _ = e.review(data, company, bank, ledgers, [], self.j, [])
+        self.assertEqual(
+            (rows[0]["status"], rows[0]["group"]), ("New ledger", "Sundry Creditors")
         )
         self.assertFalse(self.sent)
+
+    def test_ledger_approval(self):
+        def collection(k, *args, **kwargs):
+            return {
+                "Company": {company: ""},
+                "Group": {"Sundry Creditors": ""},
+                "Ledger": ledgers,
+            }[k]
+
+        with patch("tally.collection", side_effect=collection):
+            e.create_approved(
+                self.j,
+                company,
+                bank,
+                9000,
+                {"Widgets & Co": "Sundry Creditors"},
+                self.stop,
+            )
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.sent[0].findtext(".//REPORTNAME"), "All Masters")
+        self.assertEqual(self.sent[0].findtext(".//LEDGER/PARENT"), "Sundry Creditors")
+        self.assertEqual(self.sent[0].findtext(".//LEDGER/NAME"), "Widgets & Co")
+
+    def test_contra(self):
+        r = dict(self.review()[1], ledger="Cash")
+        r["kind"] = e.kind(r, ledgers)
+        self.assertEqual(
+            ET.fromstring(tally.vouchers(company, bank, [r])).findtext(
+                ".//VOUCHERTYPENAME"
+            ),
+            "Contra",
+        )
+
+    def test_tally_read(self):
+        xml = ET.fromstring(
+            "<ENVELOPE><BODY><DATA><COLLECTION><VOUCHER><DATE>20251201</DATE><ALLLEDGERENTRIES.LIST><LEDGERNAME>HDFC</LEDGERNAME><AMOUNT>-25</AMOUNT></ALLLEDGERENTRIES.LIST><ALLLEDGERENTRIES.LIST><LEDGERNAME>Lotus</LEDGERNAME><AMOUNT>25</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>"
+        )
+        with patch("tally.request", return_value=xml):
+            r = tally.bank_entries(company, bank, "2025-12-01", "2025-12-02", 9000)[0]
+        self.assertEqual((r["amount"], r["ledger"]), ("25.00", "Lotus"))
+
+    def test_malformed(self):
+        with patch("tally.request", return_value=ET.fromstring("<RESPONSE/>")):
+            with self.assertRaises(ValueError):
+                tally.bank_entries(company, bank, "2025-12-01", "2025-12-02", 9000)
+
+    def test_settings(self):
+        self.j.profile(
+            self.data, dict(company=company, bank=bank, rules=rules, auto=True)
+        )
+        self.assertEqual(self.j.profile(self.data)["rules"], rules)
+        with self.assertRaises(ValueError):
+            self.j.profile(dict(self.data, holder="Unknown"))
+
+    def test_auto_detect(self):
+        with patch("tally.collection", return_value={company: ""}) as call:
+            self.assertEqual(tally.detect("9017"), (9017, [company]))
+            call.assert_called_once_with("Company", port=9017, timeout=3)
 
     def test_csv(self):
         rows = statement.parse(

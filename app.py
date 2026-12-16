@@ -1,286 +1,1267 @@
-import hashlib, json, os, re, secrets, sqlite3, threading, uuid, webbrowser
+"""Native Bankbridge desktop client. No browser, listener or local web service."""
+
 from pathlib import Path
-from flask import Flask, request, jsonify, Response, g
-import statement, tally, sys
-from waitress import create_server
+import sys, queue, threading, tempfile
+from tkinter import filedialog, messagebox, simpledialog
+from widgets import *
+import tally, engine as e
+from engine import DB
 
-app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
-HOME = Path(os.environ.get("BANKBRIDGE_HOME", Path.home() / ".bankbridge"))
-DB = HOME / "bridge.sqlite"
-# Preserve import history when upgrading an existing source checkout.
-legacy = Path(__file__).with_name("bridge.sqlite")
-if (
-    not getattr(sys, "frozen", False)
-    and legacy.exists()
-    and "BANKBRIDGE_HOME" not in os.environ
-):
-    DB = legacy
-TOKEN = secrets.token_hex(32)
-PORT = int(os.getenv("BRIDGE_PORT", "5077"))
+SAMPLE = Path(__file__).with_name("static") / "sample.xlsx"
+GUIDE = """Open your company in TallyPrime. On the same PC, go to F1 (Help) → Settings → Connectivity → Client/Server Configuration.
+
+Choose Both or Server under “TallyPrime acts as”. Use port 9000 or the port shown in Tally. If your version shows Enable ODBC, select Yes for that configuration.
+
+If Connectivity is missing, try Exchange → Data Synchronization. Save the settings and keep your company open. Bankbridge reads Tally XML directly and retries automatically."""
 
 
-def db():
-    if "db" not in g:
-        DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        g.db = sqlite3.connect(DB, timeout=10)
-        g.db.executescript(
-            """
-        CREATE TABLE IF NOT EXISTS profiles(account TEXT PRIMARY KEY, config TEXT);
-        CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY, status TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
-        """
+class Desktop:
+    def __init__(self, root, journal, testing=False):
+        self.root = root
+        self.j = journal
+        self.testing = testing
+        self.companies = []
+        self.port = None
+        self.busy = False
+        self.probing = False
+        self.path = None
+        self.data = None
+        self.rows = []
+        self.edits = {}
+        self.distinct = {}
+        self.books = None
+        self.extra = []
+        self.rules = []
+        self.ledgers = {}
+        self.groups = []
+        self.auto = tk.BooleanVar(value=False)
+        self.pause = tk.BooleanVar(value=False)
+        self.scope = ("", "")
+        self.cancel = threading.Event()
+        self.events = queue.Queue()
+        root.title("Bankbridge")
+        root.configure(bg=BG)
+        root.geometry(
+            f"{min(1320,root.winfo_screenwidth()-44)}x{min(820,root.winfo_screenheight()-85)}"
         )
-    return g.db
+        root.minsize(960, 620)
+        theme(root)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        root.report_callback_exception = lambda typ, err, tb: messagebox.showerror(
+            "Bankbridge", str(err), parent=root
+        )
+        side = frame(root, NAV, width=180)
+        side.pack(side="left", fill="y")
+        side.pack_propagate(False)
+        brand = frame(side, NAV)
+        brand.pack(fill="x", pady=(25, 34), padx=16)
+        logo = tk.Canvas(brand, width=30, height=30, bg=NAV, highlightthickness=0)
+        logo.pack(side="left")
+        logo.create_line(2, 24, 2, 6, 14, 20, 26, 6, 26, 24, fill="#7EE1C5", width=3)
+        logo.create_line(2, 6, 14, 10, 26, 6, fill="#7EE1C5", width=2)
+        label(brand, "Bankbridge", 19, "white", True).pack(side="left", padx=6)
 
-
-@app.teardown_appcontext
-def close(_):
-    if "db" in g:
-        g.db.close()
-
-
-@app.before_request
-def local_only():
-    if request.host != f"127.0.0.1:{PORT}":
-        return "Local access only", 403
-    if request.path.startswith("/api/") and request.headers.get("X-Bridge") != TOKEN:
-        return jsonify(error="Session expired. Reload this page."), 403
-
-
-@app.after_request
-def private(resp):
-    resp.headers["Cache-Control"] = "no-store"
-    resp.headers["Content-Security-Policy"] = (
-        "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
-    )
-    return resp
-
-
-@app.errorhandler(Exception)
-def error(e):
-    return (
-        jsonify(
-            error=(
-                str(e)
-                if isinstance(e, ValueError)
-                else "Unable to process file or response. Check file type, protection and size (16 MB maximum)."
+        def nav(name, fn, active=False):
+            b = label(
+                side,
+                name,
+                14,
+                "#FFFFFF" if active else "#D1DFEC",
+                active,
+                padx=16,
+                pady=12,
+                cursor="hand2",
+                takefocus=True,
             )
-        ),
-        400,
-    )
+            bg = "#28405B" if active else NAV
+            b.config(bg=bg)
+            b.pack(fill="x", padx=8)
+            b.bind("<Enter>", lambda _: b.config(bg="#304B69"))
+            b.bind("<Leave>", lambda _: b.config(bg=bg))
+            for ev in ["<Button-1>", "<Return>"]:
+                b.bind(ev, lambda _: self.idle_call(fn))
 
-
-@app.get("/")
-def index():
-    return (
-        Path(__file__)
-        .with_name("index.html")
-        .read_text(encoding="utf-8")
-        .replace("TOKEN_HERE", TOKEN)
-    )
-
-
-@app.get("/api/companies")
-def companies():
-    return jsonify(sorted(tally.collection("Company")))
-
-
-@app.get("/api/ledgers")
-def ledgers():
-    return jsonify(tally.collection("Ledger", request.args["company"]))
-
-
-def profile(ac):
-    record = (
-        db().execute("SELECT config FROM profiles WHERE account=?", (ac,)).fetchone()
-    )
-    return json.loads(record[0]) if record else None
-
-
-def digest(s):
-    return hashlib.sha256(s.encode()).hexdigest()
-
-
-def match(row, rules):
-    return {
-        r["ledger"]
-        for r in rules
-        if r["side"] == ("in" if float(row["amount"]) > 0 else "out")
-        and r["text"].strip().casefold() in row["description"].casefold()
-    }
-
-
-@app.post("/api/<action>")
-def process(action):
-    if action not in ("preview", "save", "export", "post", "auto", "forget"):
-        raise ValueError("Invalid action")
-    data = request.files["file"].read()
-    mapping = json.loads(request.form.get("mapping", "{}"))
-    parsed = statement.parse(data, mapping)
-    rows = parsed["rows"]
-    ac = parsed["account"]
-    eligible = bool(
-        not mapping
-        and re.fullmatch(r"\d{8,20}", ac)
-        and parsed["holder"]
-        and len({r["sheet"] for r in rows}) == 1
-    )
-    saved = profile(ac) if ac else None
-    if saved and saved["holder"] != parsed["holder"]:
-        raise ValueError(
-            "Account holder differs from the saved mapping. Verify the statement."
+        nav("Statement", self.all_rows, True)
+        nav("Ledger rules", self.manage_rules)
+        nav("Reconciliation", self.reconcile)
+        nav("Activity log", self.activity)
+        frame(side, "#32485C", height=1).pack(fill="x", padx=20, pady=19)
+        nav("Connection", self.setup)
+        nav("Map columns", self.mapping)
+        nav("Open example", lambda: self.load(SAMPLE))
+        label(side, "Desktop   /   1.3.0", 12, "#A9BED1").pack(
+            side="bottom", padx=20, pady=22, anchor="w"
         )
-    cfg = json.loads(request.form.get("config", "{}"))
-    if action == "auto":
-        if not eligible or not saved or not saved["auto"]:
-            raise ValueError("Automatic posting unavailable")
-        cfg = saved
-    if action == "preview" and saved and not cfg:
-        cfg = saved
-    company = cfg.get("company", "").strip()
-    bank = cfg.get("bank", "").strip()
-    rules = cfg.get("rules", [])
-    if action == "forget":
-        with db():
-            db().execute("DELETE FROM profiles WHERE account=?", (ac,))
-        return jsonify(ok=True)
-    if any(
-        len(r["text"].strip()) < 3
-        or not r["ledger"].strip()
-        or r["ledger"] == bank
-        or r["side"] not in ("in", "out")
-        for r in rules
-    ):
-        raise ValueError(
-            "Use at least three characters and a different ledger in each rule."
+        self.badge = label(side, "Checking Tally…", 13, "#9ADCC7", True, cursor="hand2")
+        self.badge.pack(side="bottom", padx=20, anchor="w")
+        self.badge.bind("<Button-1>", lambda _: self.idle_call(self.setup))
+        main = frame(root, BG)
+        main.pack(fill="both", expand=True, padx=24, pady=20)
+        head = frame(main, BG)
+        head.pack(fill="x")
+        label(head, "Statement review", 25, bold=True).pack(side="left")
+        button(head, "Open statement…", lambda: self.idle_call(self.choose), True).pack(
+            side="right"
         )
-    if action != "preview" and (not company or not bank):
-        raise ValueError("Enter the company and bank ledger")
-    if action == "save":
-        if parsed["issues"]:
-            raise ValueError("Resolve statement issues before saving")
-        if not eligible:
-            raise ValueError(
-                "Saving requires full account number, holder and one transaction sheet"
+        self.filename = label(main, "Select a bank export to begin.", 13, MUTED)
+        self.filename.pack(fill="x", pady=(5, 16))
+        destination = frame(main)
+        destination.pack(fill="x")
+        for name, k in [("Company", "company"), ("Bank ledger", "bank")]:
+            col = frame(destination)
+            col.pack(side="left", fill="x", expand=True, padx=12, pady=12)
+            label(col, name, 12, MUTED, True).pack(fill="x", pady=(0, 5))
+            c = box(col, width=18)
+            c.pack(fill="x")
+            setattr(self, k, c)
+            c.bind("<<ComboboxSelected>>", lambda ev: self.idle_call(self.target))
+            c.bind("<Return>", lambda ev: self.idle_call(self.target))
+            c.bind(
+                "<FocusOut>", lambda ev: self.root.after_idle(self.target_if_changed)
             )
-        if cfg.get("auto") and not rules:
-            raise ValueError("Add a narration rule first")
-        with db():
-            db().execute(
-                "INSERT OR REPLACE INTO profiles VALUES (?,?)",
-                (
-                    ac,
-                    json.dumps(
-                        dict(
-                            company=company,
-                            bank=bank,
-                            holder=parsed["holder"],
-                            rules=rules,
-                            auto=bool(cfg.get("auto")),
-                        )
-                    ),
-                ),
+        controls = frame(destination)
+        controls.pack(side="right", padx=10)
+        button(controls, "Check in Tally", lambda: self.idle_call(self.sync)).pack(
+            fill="x"
+        )
+        check(controls, "Pause auto-post", self.pause).pack()
+        self.totals = label(main, "", 14, INK, True)
+        self.totals.pack(fill="x", pady=(15, 12))
+        bottom = frame(main, BG)
+        bottom.pack(fill="x", side="bottom", pady=(12, 0))
+        self.status = label(bottom, "", 13, MUTED, wraplength=710)
+        self.status.pack(fill="x", pady=(0, 8))
+        actions = frame(bottom, BG)
+        actions.pack(fill="x")
+        self.actions = []
+        for name, fn, primary in [
+            ("Edit ledger", self.edit, False),
+            ("New ledgers", self.missing, False),
+            ("Resolve pending", self.pending, False),
+            ("Export XML", self.export, False),
+            ("Post ready", self.send, True),
+        ]:
+            b = button(actions, name, lambda f=fn: self.idle_call(f), primary)
+            b.pack(side="right" if primary else "left", padx=3)
+            self.actions.append(b)
+        self.stop = button(actions, "Cancel run", self.stop_run)
+        self.stop.pack(side="right", padx=3)
+        tools = frame(main)
+        tools.pack(fill="x")
+        self.filter = box(
+            tools,
+            [
+                "All transactions",
+                "Needs review",
+                "Ready",
+                "Pending",
+                "In Tally",
+                "New ledger",
+            ],
+            17,
+            True,
+        )
+        self.filter.current(0)
+        self.filter.pack(side="left", padx=10, pady=10)
+        self.filter.bind("<<ComboboxSelected>>", lambda ev: self.render())
+        label(tools, "Search", 13, MUTED).pack(side="left", padx=(12, 5))
+        self.search = ttk.Entry(tools, font=font(), width=20)
+        self.search.pack(side="left")
+        self.search.bind("<KeyRelease>", lambda ev: self.render())
+        self.count = label(tools, "", 13, MUTED)
+        self.count.pack(side="right", padx=12)
+        self.area = frame(main)
+        self.area.pack(fill="both", expand=True)
+        self.tree = table(
+            self.area,
+            [
+                ("Date", 98),
+                ("Narration", 210),
+                ("Payment", 104),
+                ("Receipt", 104),
+                ("Ledger", 148),
+                ("Voucher", 84),
+                ("Status", 120),
+            ],
+        )
+        self.tree.bind("<Double-1>", lambda ev: self.idle_call(self.edit))
+        self.tree.bind("<Return>", lambda ev: self.idle_call(self.edit))
+        self.empty = frame(self.area)
+        label(self.empty, "Open your first statement", 22, INK, True).pack(
+            anchor="center"
+        )
+        label(
+            self.empty, "Excel, CSV and bank HTML exports   ·   Up to 16 MB", 14, MUTED
+        ).pack(pady=(8, 18))
+        button(
+            self.empty,
+            "Try the sample workbook",
+            lambda: self.idle_call(lambda: self.load(SAMPLE)),
+        ).pack()
+        self.status.config(
+            text="Files stay on this computer. Choose Connection for TallyPrime setup."
+        )
+        root.bind("<Control-o>", lambda ev: self.idle_call(self.choose))
+        (
+            root.bind("<Command-o>", lambda ev: self.idle_call(self.choose))
+            if sys.platform == "darwin"
+            else None
+        )
+        self.render()
+        root.after(70, self.poll)
+        if not testing:
+            root.after(120, self.probe)
+
+    def close(self):
+        if self.busy:
+            self.stop_run()
+            return
+        self.root.destroy()
+
+    def idle_call(self, fn):
+        if not self.busy and self.dest() != self.scope:
+            self.target()
+        if self.busy:
+            return
+        fn()
+
+    def stop_run(self):
+        if self.busy:
+            self.cancel.set()
+            self.say(
+                "Stopping after the current request. Confirmed entries will be kept."
             )
-        return jsonify(ok=True)
-    seen = set()
-    for r in rows:
-        parts = [
-            company,
-            bank,
-            r["date"],
-            r["amount"],
-            r["reference"],
-            r["description"],
-        ]
-        rid = str(
-            uuid.UUID(
-                digest(json.dumps([" ".join(v.casefold().split()) for v in parts]))[:32]
-            )
+
+    def say(self, text):
+        self.status.config(text=text)
+
+    def poll(self):
+        self.root.after(80, self.poll)
+        while not self.events.empty():
+            self.events.get()()
+
+    def worker(self, task, done, description, failed=None):
+        if self.busy:
+            return
+        self.busy = True
+        self.cancel.clear()
+        self.say(description)
+        self.render()
+
+        def wrap():
+            try:
+                result = task()
+            except Exception as exc:
+                self.events.put(lambda err=exc: finish(None, err))
+            else:
+                self.events.put(lambda: finish(result, None))
+
+        def finish(value, err):
+            self.busy = False
+            self.render()
+            if err:
+                self.say(str(err)[:260])
+                if failed:
+                    failed(err)
+                else:
+                    messagebox.showerror("Bankbridge", str(err))
+            else:
+                done(value)
+
+        threading.Thread(target=wrap, daemon=True).start()
+
+    def probe(self, show=False):
+        if not show:
+            self.root.after(12000, self.probe)
+        if (
+            self.busy
+            or self.probing
+            or (self.port and not show)
+            or self.root.grab_current()
+        ):
+            return
+        self.probing = True
+        saved = self.j.setting("port")
+
+        def run():
+            try:
+                p, names = tally.detect(saved)
+                why = ""
+            except Exception as err:
+                p, names, why = None, [], str(err)
+            self.events.put(lambda: self.connected(p, names, why, show))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def connected(self, p, names, why, show):
+        self.probing = False
+        if self.busy or self.root.grab_current():
+            return
+        self.port = p
+        self.companies = names
+        self.company.config(values=names)
+        self.badge.config(
+            text=f"TallyPrime  ·  {p}" if p else "TallyPrime offline",
+            fg="#9ADCC7" if p else "#FFD299",
         )
-        old = db().execute("SELECT status FROM history WHERE id=?", (rid,)).fetchone()
-        matches = match(r, rules)
-        r.update(
-            id=rid,
-            status=old[0] if old else ("repeated" if rid in seen else ""),
-            ledger=next(iter(matches)) if len(matches) == 1 else "",
-        )
-        seen.add(rid)
-    if action == "preview":
-        return jsonify(**parsed, eligible=eligible, profile=saved)
-    if parsed["issues"] or not rows:
-        raise ValueError("Correct flagged rows before converting")
-    if action != "auto":
-        choices = json.loads(request.form.get("choices", "[]"))
-        if len(choices) != len(rows):
-            raise ValueError("Preview the statement again")
-        for r, choice in zip(rows, choices):
-            r["ledger"] = choice.strip()
-    if any(r["status"] in ("pending", "repeated") for r in rows):
-        raise ValueError(
-            "Repeated or unconfirmed transaction. Reconcile it before importing."
-        )
-    batch = [r for r in rows if not r["status"]]
-    if not batch:
-        raise ValueError("All rows were already posted")
-    if any(not r["ledger"] or r["ledger"].casefold() == bank.casefold() for r in batch):
-        raise ValueError("Choose a distinct counter-ledger for each new row")
-    xml = tally.vouchers(company, bank, batch)
-    if action == "export":
-        return Response(xml, mimetype="application/xml")
-    if company not in tally.collection("Company"):
-        raise ValueError("Open the exact company in TallyPrime")
-    ledgers = tally.collection("Ledger", company)
-    if bank not in ledgers or ledgers[bank].strip().casefold() not in (
-        "bank accounts",
-        "bank od a/c",
-        "bank occ a/c",
-    ):
-        raise ValueError("Choose a ledger directly under Bank Accounts or Bank OD A/c")
-    if any(r["ledger"] not in ledgers for r in batch):
-        raise ValueError("One or more counter-ledgers are missing in Tally")
-    posted = 0
-    for r in batch:
-        payload = tally.vouchers(company, bank, [r])
-        with db():
-            if (
-                not db()
-                .execute(
-                    "INSERT OR IGNORE INTO history(id,status) VALUES (?,'pending')",
-                    (r["id"],),
+        if not p:
+            if show:
+                messagebox.showinfo("Connection", why + "\n\n" + GUIDE)
+            return
+        if len(names) == 1 and not self.company.get():
+            self.company.set(names[0])
+        if self.company.get() in names:
+            self.target(True)
+        else:
+            self.say("Connected. Select your open company.")
+
+    def setup(self):
+        d = dialog(self.root, "TallyPrime connection", 610, 465)
+        p = panel(d)
+        label(p, "TallyPrime connection", 22, bold=True).pack(fill="x")
+        label(p, GUIDE, 14, MUTED, wraplength=550).pack(fill="x", pady=18)
+        label(
+            p, "Local port   ·   Leave blank for automatic detection", 13, bold=True
+        ).pack(fill="x")
+        port = ttk.Entry(p, font=font())
+        port.insert(0, self.j.setting("port"))
+        port.pack(fill="x", pady=8)
+
+        def commit():
+            val = port.get().strip()
+            if val and (not val.isdigit() or not 1 <= int(val) <= 65535):
+                return messagebox.showerror(
+                    "Port", "Enter a port from 1 to 65535.", parent=d
                 )
-                .rowcount
+            self.j.setting("port", val)
+            self.port = None
+            self.books = None
+            self.ledgers = {}
+            d.destroy()
+            self.probe(True)
+
+        button(p, "Save and reconnect", commit, True).pack(side="right")
+
+    def choose(self):
+        path = filedialog.askopenfilename(
+            title="Open bank statement",
+            filetypes=[
+                ("Bank statements", "*.xlsx *.xls *.csv *.tsv *.html *.htm"),
+                ("All files", "*"),
+            ],
+        )
+        if path:
+            self.load(Path(path))
+
+    def load(self, path, mapping=None):
+        self.path = path
+        self.data = None
+        self.rows = []
+        self.books = None
+        self.edits = {}
+        self.distinct = {}
+        self.rules = []
+        self.auto.set(False)
+        self.extra = []
+        self.filename.config(text=path.name)
+        self.filter.current(0)
+        self.search.delete(0, "end")
+        self.worker(
+            lambda: e.parse_file(path, mapping),
+            lambda result: (
+                self.say("File opening cancelled.")
+                if self.cancel.is_set()
+                else self.loaded(result)
+            ),
+            "Reading statement…",
+        )
+
+    def loaded(self, data):
+        cfg = self.j.profile(data)
+        self.data = data
+        self.filename.config(
+            text="   /   ".join(
+                x
+                for x in [
+                    self.path.name,
+                    data["holder"],
+                    (
+                        ("Account ending " + data["account"][-4:])
+                        if data["account"]
+                        else ""
+                    ),
+                ]
+                if x
+            )
+        )
+        self.company.set(
+            cfg.get("company", self.companies[0] if len(self.companies) == 1 else "")
+        )
+        self.bank.set(cfg.get("bank", ""))
+        self.scope = self.dest()
+        self.ledgers = {}
+        self.bank.config(values=[])
+        self.rules = cfg.get("rules", [])
+        self.auto.set(bool(cfg.get("auto")))
+        self.rebuild()
+        if data["issues"]:
+            self.say("Posting paused. Fix the flagged rows or use Map columns.")
+            report(self.root, "Statement issues", "\n".join(data["issues"]))
+            return
+        if self.path == SAMPLE:
+            self.company.set("Demo Traders")
+            self.bank.set("Demo Bank")
+            self.rebuild()
+            self.scope = self.dest()
+            self.say(
+                "Example only. Select rows and use Edit ledger to approve suggestions."
+            )
+            return
+        if self.port and self.company.get() in self.companies:
+            if self.bank.get():
+                self.sync(auto=self.auto.get() and not self.pause.get())
+            else:
+                self.target(True)
+        else:
+            self.say(
+                "Enter the company and bank ledger for XML export, or connect TallyPrime."
+            )
+
+    def dest(self):
+        return self.company.get().strip(), self.bank.get().strip()
+
+    def target_if_changed(self):
+        if not self.busy and self.dest() != self.scope:
+            self.target()
+
+    def target(self, force=False):
+        c, b = self.dest()
+        if c != self.scope[0]:
+            self.bank.set("")
+            b = ""
+            self.ledgers = {}
+            self.bank.config(values=[])
+        if (c, b) != self.scope:
+            self.edits = {}
+            self.distinct = {}
+            self.rules = []
+            self.auto.set(False)
+        self.scope = (c, b)
+        self.books = None
+        self.extra = []
+        self.rebuild()
+        if self.port and c in self.companies:
+            if self.data and self.data["rows"] and b:
+                self.sync()
+            else:
+                port = self.port
+
+                def loaded(items):
+                    if self.dest() != (c, b):
+                        return
+                    self.set_ledgers(items)
+                    self.rebuild()
+                    self.say("Choose an existing bank ledger.")
+
+                self.worker(
+                    lambda: tally.collection("Ledger", c, port),
+                    loaded,
+                    "Reading company ledgers…",
+                )
+
+    def set_ledgers(self, items):
+        self.ledgers = items
+        self.bank.config(
+            values=sorted(k for k, v in items.items() if e.norm(v) in e.BANKS)
+        )
+
+    def sync(self, auto=False, after=None):
+        if not self.port:
+            self.probe(True)
+            return
+        if not self.data or not self.data["rows"] or not all(self.dest()):
+            self.probe(True)
+            return
+        c, b = self.dest()
+        port = self.port
+        self.scope = (c, b)
+        self.books = None
+
+        def loaded(result):
+            if self.dest() != (c, b):
+                self.target()
+                return
+            self.set_ledgers(result[0])
+            self.books = result[1]
+            self.rebuild()
+            self.say(
+                f"{len(self.books)} Tally entries checked. {len(self.extra)} unmatched in Tally."
+            )
+            if self.cancel.is_set():
+                self.say("Check cancelled. No further actions scheduled.")
+                return
+            if after:
+                after()
+            elif (
+                auto
+                and not self.cancel.is_set()
+                and not self.pause.get()
+                and self.path != SAMPLE
+                and all(
+                    r["status"] == "In Tally"
+                    or (r["status"] == "Ready" and r["source"] == "Saved rule")
+                    for r in self.rows
+                )
+                and any(r["status"] == "Ready" for r in self.rows)
             ):
-                raise ValueError("Concurrent import detected. Refresh preview.")
-        try:
-            tally.send(payload)
-        except Exception as e:
-            raise ValueError(
-                f"{posted} posted. Check row {r['row']} (BB-{r['id'][:12]}) in Tally before retrying. {e}"
-            ) from e
-        with db():
-            db().execute("UPDATE history SET status='posted' WHERE id=?", (r["id"],))
-        posted += 1
-    return jsonify(posted=posted)
+                self.send(True)
+            elif any(r["status"] == "New ledger" for r in self.rows):
+                self.missing()
+
+        def failed(err):
+            self.port = None
+            self.badge.config(text="Check connection")
+            self.books = None
+            self.rebuild()
+            messagebox.showerror(
+                "Cannot check Tally", str(err) + "\n\nUse Connection to retry."
+            )
+
+        self.worker(
+            lambda: e.snapshot(c, b, self.data, port),
+            loaded,
+            "Checking Tally vouchers…",
+            failed,
+        )
+
+    def rebuild(self):
+        if self.data:
+            self.rows, self.extra = e.review(
+                self.data,
+                *self.dest(),
+                self.ledgers,
+                self.rules,
+                self.j,
+                self.books,
+                self.edits,
+                self.distinct,
+            )
+        self.render()
+
+    def all_rows(self):
+        self.filter.current(0)
+        self.search.delete(0, "end")
+        self.render()
+
+    def render(self):
+        keep = self.tree.selection()
+        top = self.tree.yview()[0]
+        self.tree.delete(*self.tree.get_children())
+        debit = credit = Decimal(0)
+        ready = pending = 0
+        f = self.filter.get()
+        q = self.search.get().casefold()
+        for i, r in enumerate(self.rows):
+            value = Decimal(r["amount"])
+            status = r["status"]
+            if value < 0:
+                debit -= value
+            else:
+                credit += value
+            ready += status == "Ready"
+            pending += status == "Pending"
+            if f == "Needs review":
+                if status in ("Ready", "In Tally", "Posted"):
+                    continue
+            elif f != "All transactions" and status != f:
+                continue
+            if (
+                q
+                and q
+                not in " ".join(
+                    r[k]
+                    for k in (
+                        "description",
+                        "ledger",
+                        "reference",
+                        "amount",
+                        "date",
+                        "source",
+                    )
+                ).casefold()
+            ):
+                continue
+            self.tree.insert(
+                "",
+                "end",
+                iid=str(i),
+                values=(
+                    r["date"],
+                    r["description"],
+                    rupees(-value) if value < 0 else "",
+                    rupees(value) if value > 0 else "",
+                    r["ledger"] or "Choose ledger",
+                    r["kind"],
+                    status,
+                ),
+                tags=(status,),
+            )
+        self.tree.selection_set([k for k in keep if self.tree.exists(k)])
+        self.tree.yview_moveto(top)
+        self.count.config(
+            text=f"{len(self.tree.get_children())} shown   /   {ready} ready"
+        )
+        self.totals.config(
+            text=f"{len(self.rows)} transactions      Payments   {rupees(debit)}      Receipts   {rupees(credit)}      Pending   {pending}"
+        )
+        if not self.rows:
+            self.empty.place(relx=0.5, rely=0.57, anchor="center")
+        else:
+            self.empty.place_forget()
+        self.stop.config(state="normal" if self.busy else "disabled")
+        for n, b in enumerate(self.actions):
+            enabled = bool(self.rows) and not self.busy
+            if n == 2:
+                enabled = enabled and pending
+            if n >= 3:
+                enabled = enabled and ready and not self.data["issues"]
+            b.config(state="normal" if enabled else "disabled")
+        for c in [self.company, self.bank]:
+            c.config(state="disabled" if self.busy else "normal")
+
+    def edit(self):
+        ids = [int(k) for k in self.tree.selection()]
+        if not ids:
+            return self.say(
+                "Select one or more rows first. Double-click a row to edit."
+            )
+        r = self.rows[ids[0]]
+        if r["status"] == "Pending":
+            return self.pending()
+        if any(
+            self.rows[i]["status"]
+            in ("In Tally", "Posted", "Repeated", "Check history")
+            for i in ids
+        ):
+            return self.reconcile()
+        d = dialog(self.root, "Review transaction", 635, 490)
+        p = panel(d)
+        label(
+            p,
+            f"{len(ids)} selected   /   {r['date']}   /   {rupees(r['amount'])}",
+            18,
+            bold=True,
+        ).pack(fill="x")
+        label(
+            p,
+            f"{r['sheet']} · row {r['row']}   {r['reference']}\n{r['description'][:135]}",
+            14,
+            MUTED,
+            wraplength=570,
+        ).pack(fill="x", pady=10)
+        label(p, "Counter-ledger   /   " + r["source"], 13, bold=True).pack(fill="x")
+        ledger = box(p, sorted(n for n in self.ledgers if n != self.bank.get()))
+        ledger.set(r["ledger"])
+        ledger.pack(fill="x", pady=7)
+        remember = tk.BooleanVar()
+        check(
+            p, "Remember this correction for the same account and direction", remember
+        ).pack(fill="x", pady=(8, 4))
+        pattern = ttk.Entry(p, font=font())
+        pattern.insert(0, r["description"])
+        pattern.pack(fill="x")
+        label(
+            p,
+            "Keep the whole narration for an exact match, or enter a unique keyword.",
+            13,
+            MUTED,
+        ).pack(fill="x", pady=5)
+        if r["possible"]:
+            label(
+                p, "Possible Tally match. Compare before posting.", 13, "#974B18", True
+            ).pack(fill="x")
+            button(
+                p, "Compare entries", lambda: report(d, "Candidates", self.compare(r))
+            ).pack(anchor="w")
+
+        def apply():
+            value = ledger.get().strip()
+            if not value or e.norm(value) == e.norm(self.bank.get()):
+                return messagebox.showerror(
+                    "Ledger", "Enter a distinct counter-ledger.", parent=d
+                )
+            if r["possible"] and len(ids) == 1:
+                if not messagebox.askyesno(
+                    "Verify separate transaction",
+                    self.compare(r)[:950]
+                    + "\nAre these different transactions? Confirm only after checking. An exact match will still be blocked.",
+                    parent=d,
+                ):
+                    return
+                self.distinct[r["id"]] = e.decision_key(r["possible"])
+                self.j.log(
+                    "manual",
+                    *self.dest(),
+                    "Reviewed possible match",
+                    "Confirmed distinct",
+                    r["id"],
+                )
+            if remember.get():
+                keyword = pattern.get().strip()
+                if (
+                    len(ids) != 1
+                    or len(keyword) < 3
+                    or e.norm(keyword) not in e.norm(r["description"])
+                ):
+                    return messagebox.showerror(
+                        "Rule",
+                        "Select one row and at least three characters from its narration.",
+                        parent=d,
+                    )
+                rules = [
+                    x
+                    for x in self.rules
+                    if not (
+                        x["side"] == e.side(r) and e.norm(x["text"]) == e.norm(keyword)
+                    )
+                ]
+                rules.append(
+                    dict(
+                        side=e.side(r),
+                        ledger=value,
+                        text=keyword,
+                        exact=keyword == r["description"],
+                    )
+                )
+                if not self.save_rules(rules, False):
+                    return
+            for i in ids:
+                self.edits[i] = value
+            d.destroy()
+            self.rebuild()
+            if self.books is not None and value not in self.ledgers:
+                self.missing()
+
+        button(p, "Apply to selection", apply, True).pack(anchor="e", side="bottom")
+        ledger.focus_set()
+
+    def missing(self):
+        if self.path == SAMPLE:
+            return self.say("Live changes are disabled for the built-in sample.")
+        if not self.port or self.books is None:
+            return self.say(
+                "Choose a company and bank, then check in Tally before creating ledgers."
+            )
+        missing = {
+            r["ledger"]: r["group"] for r in self.rows if r["status"] == "New ledger"
+        }
+        if not missing:
+            return self.say("No missing counter-ledgers in the current statement.")
+        c, b = self.dest()
+        port = self.port
+
+        def select(groups):
+            d = dialog(self.root, "Missing counter-ledgers", 780, 540)
+            p = panel(d)
+            label(
+                p,
+                f"Create {len(missing)} missing ledger(s) in {c}?",
+                19,
+                bold=True,
+                wraplength=720,
+            ).pack(fill="x")
+            label(
+                p,
+                "Review the suggested groups. Double-click a name to change its group or use an existing ledger.",
+                13,
+                MUTED,
+                wraplength=710,
+            ).pack(fill="x", pady=10)
+            foot = frame(p)
+            foot.pack(side="bottom", fill="x", pady=(12, 0))
+            t = table(p, [("Ledger", 320), ("Proposed group", 235)])
+            for n, g in missing.items():
+                t.insert("", "end", values=(n, g))
+            t.selection_set(t.get_children())
+
+            def change(_):
+                k = t.focus()
+                if not k:
+                    return
+                name, group = t.item(k, "values")
+                sub = dialog(d, "Review ledger", 520, 360)
+                q = panel(sub)
+                label(q, name, 17, bold=True).pack(fill="x")
+                label(q, "Group for new ledger", 13, MUTED).pack(fill="x", pady=(15, 4))
+                g = box(q, sorted(groups), readonly=True)
+                g.set(group)
+                g.pack(fill="x")
+                label(q, "Or map these rows to an existing ledger", 13, MUTED).pack(
+                    fill="x", pady=(16, 4)
+                )
+                use = box(q, sorted(n for n in self.ledgers if n != b), readonly=True)
+                use.pack(fill="x")
+
+                def accept():
+                    if use.get():
+                        for i, r in enumerate(self.rows):
+                            if r["ledger"] == name:
+                                self.edits[i] = use.get()
+                        t.delete(k)
+                        self.rebuild()
+                    else:
+                        t.item(k, values=(name, g.get()))
+                    sub.destroy()
+                    d.grab_set()
+
+                button(q, "Apply", accept, True).pack(anchor="e", pady=16)
+
+            t.bind("<Double-1>", change)
+
+            def approve():
+                chosen = dict(t.item(k, "values") for k in t.selection())
+                if not chosen:
+                    return
+                if not messagebox.askyesno(
+                    "Create ledger masters",
+                    f"Create {len(chosen)} selected ledger(s) in {c}? This writes to TallyPrime. No vouchers will be sent yet.\n\n"
+                    + "\n".join(f"{n}   /   {g}" for n, g in list(chosen.items())[:8]),
+                    parent=d,
+                ):
+                    return
+                d.destroy()
+
+                def done(items):
+                    self.set_ledgers(items)
+                    for i, r in enumerate(self.rows):
+                        if r["ledger"] in chosen and r["ledger"] in items:
+                            self.edits[i] = r["ledger"]
+                    self.rebuild()
+                    self.say(
+                        "Ledger list refreshed. Check the ready rows before posting."
+                    )
+
+                self.worker(
+                    lambda: e.create_approved(self.j, c, b, port, chosen, self.cancel),
+                    done,
+                    "Creating approved ledgers…",
+                )
+
+            button(foot, "Not now", d.destroy).pack(side="left")
+            button(foot, "Select all", lambda: t.selection_set(t.get_children())).pack(
+                side="left", padx=8
+            )
+            button(foot, "Create selected…", approve, True).pack(side="right")
+
+        self.worker(
+            lambda: tally.collection("Group", c, port),
+            select,
+            "Checking available ledger groups…",
+        )
+
+    def save_rules(self, rules, auto):
+        if not self.data or not all(self.dest()):
+            return self.say(
+                "Open a statement and choose both destination fields first."
+            )
+        if auto and not rules:
+            return self.say("Add a rule before enabling automatic posting.")
+        if auto and not messagebox.askyesno(
+            "Enable automatic posting",
+            "Future fully matched statements for this account will post immediately after checks. Continue?",
+        ):
+            return False
+        c, b = self.dest()
+        self.j.profile(self.data, dict(company=c, bank=b, rules=rules, auto=auto))
+        self.rules = rules
+        self.auto.set(auto)
+        return True
+
+    def manage_rules(self):
+        if not self.data or not all(self.dest()):
+            return messagebox.showinfo(
+                "Ledger rules",
+                "Open a statement and choose both the company and bank ledger. You can also remember a correction in Edit ledger.",
+            )
+        d = dialog(self.root, "Ledger rules", 770, 535)
+        p = panel(d)
+        label(p, "Account rules", 21, bold=True).pack(fill="x")
+        label(
+            p,
+            "Matching is case-insensitive. Conflicts stop automatic posting.",
+            13,
+            MUTED,
+        ).pack(fill="x", pady=8)
+        rules = self.rules.copy()
+        auto = tk.BooleanVar(value=self.auto.get())
+        foot = frame(p)
+        foot.pack(side="bottom", fill="x")
+        t = table(
+            p, [("Direction", 105), ("Match", 90), ("Narration", 225), ("Ledger", 175)]
+        )
+
+        def draw():
+            t.delete(*t.get_children())
+            for i, r in enumerate(rules):
+                t.insert(
+                    "",
+                    "end",
+                    iid=str(i),
+                    values=(
+                        "Receipt" if r["side"] == "in" else "Payment",
+                        "Exact" if r.get("exact") else "Contains",
+                        r["text"],
+                        r["ledger"],
+                    ),
+                )
+
+        draw()
+        line1 = frame(foot)
+        line1.pack(fill="x", pady=12)
+        direction = box(line1, ["Payment", "Receipt"], 10, True)
+        direction.current(0)
+        direction.pack(side="left")
+        keyword = ttk.Entry(line1, width=19)
+        keyword.pack(side="left", padx=5)
+        ledger = box(line1, sorted(self.ledgers), 16)
+        ledger.pack(side="left")
+
+        def add():
+            if (
+                len(keyword.get().strip()) < 3
+                or not ledger.get().strip()
+                or ledger.get() == self.bank.get()
+            ):
+                return messagebox.showwarning(
+                    "Rule", "Enter a keyword and a different ledger.", parent=d
+                )
+            rules.append(
+                dict(
+                    text=keyword.get().strip(),
+                    side="out" if not direction.current() else "in",
+                    ledger=ledger.get().strip(),
+                )
+            )
+            draw()
+            keyword.delete(0, "end")
+
+        def remove():
+            for i in sorted(map(int, t.selection()), reverse=True):
+                rules.pop(i)
+            draw()
+
+        button(line1, "Add rule", add).pack(side="left", padx=5)
+        button(line1, "Remove", remove).pack(side="left")
+        check(
+            foot,
+            "Automatically post future uploads when all new rows match saved rules",
+            auto,
+        ).pack(fill="x", pady=8)
+
+        def save():
+            if self.save_rules(rules, auto.get()):
+                d.destroy()
+                self.rebuild()
+                self.say("Account rules saved.")
+
+        def forget():
+            if messagebox.askyesno(
+                "Forget mapping", "Remove this account mapping and rules?", parent=d
+            ):
+                self.j.profile(self.data, {})
+                self.rules = []
+                self.auto.set(False)
+                d.destroy()
+                self.rebuild()
+
+        button(foot, "Forget account", forget).pack(side="left")
+        button(foot, "Save mapping", save, True).pack(side="right")
+
+    def compare(self, r):
+        return "\n".join(
+            [
+                f"Statement row {r['row']}   ·   {r['date']}   ·   {rupees(r['amount'])}\n{r['description']}   {r['reference']}\nBB-{r['id'][:12]}\n"
+            ]
+            + [
+                f"Tally #{x['number']}   {x['date']}   {rupees(x['amount'])}\n{x['ledger']}   {x['reference']}   {x['description']}\n"
+                for x in r["possible"]
+            ]
+        )
+
+    def pending(self):
+        ids = list(map(int, self.tree.selection())) + list(range(len(self.rows)))
+        r = next(
+            (self.rows[i] for i in ids if self.rows[i]["status"] == "Pending"), None
+        )
+        if not r:
+            return self.say("No pending entries.")
+        d = dialog(self.root, "Resolve pending entry", 715, 490)
+        p = panel(d)
+        label(p, "Was this voucher created?", 21, bold=True).pack(fill="x")
+        label(
+            p,
+            "Check the voucher reference in Tally before retrying. You can skip this row and post the other ready entries.",
+            14,
+            MUTED,
+            wraplength=660,
+        ).pack(fill="x", pady=12)
+        foot = frame(p)
+        foot.pack(side="bottom", fill="x", pady=(10, 0))
+        txt = tk.Text(
+            p, font=font(), wrap="word", bg=BG, fg=INK, relief="flat", padx=12, pady=10
+        )
+        txt.pack(fill="both", expand=True)
+        info = (
+            "Matching voucher found"
+            if r["match"]
+            else (
+                "Compare the Tally entries below"
+                if r["possible"]
+                else (
+                    "No candidate in the last check"
+                    if self.books is not None
+                    else "Tally has not been checked"
+                )
+            )
+        )
+        txt.insert("end", info + "\n\n" + self.compare(r))
+        txt.config(state="disabled")
+
+        def resolve(present):
+            prompt = (
+                "I verified this voucher is already in Tally. Mark it posted?"
+                if present
+                else "I checked Tally and confirmed that this voucher is absent and no other import is running. Clear this hold for a manual retry?"
+            )
+            if not messagebox.askyesno("Confirm reconciliation", prompt, parent=d):
+                return
+            e.resolve(self.j, *self.dest(), r, present)
+            d.destroy()
+            self.pause.set(True)
+            self.all_rows()
+            self.rebuild()
+            self.say(
+                "Marked as posted."
+                if present
+                else "Hold cleared. Check the counter-ledger, then choose Post ready to retry."
+            )
+
+        button(foot, "Skip for now", d.destroy).pack(side="left")
+        button(
+            foot, "Check in Tally", lambda: (d.destroy(), self.sync(after=self.pending))
+        ).pack(side="left", padx=5)
+        button(foot, "Already posted", lambda: resolve(True)).pack(side="left")
+        retry = button(foot, "Clear for retry", lambda: resolve(False), True)
+        retry.pack(side="right")
+        if r["match"]:
+            retry.config(state="disabled")
+
+    def reconcile(self):
+        if not self.rows:
+            return self.say("Open a statement first.")
+        if self.books is None:
+            if self.port and all(self.dest()):
+                return self.sync(after=self.reconcile)
+            return self.setup()
+        net = sum(Decimal(r["amount"]) for r in self.rows)
+        book = sum(Decimal(r["amount"]) for r in self.books)
+        lines = [
+            f"{self.company.get()}   /   {self.bank.get()}",
+            f"{min(r['date'] for r in self.rows)} to {max(r['date'] for r in self.rows)}",
+            f"Matched {sum(r['match'] for r in self.rows)} of {len(self.rows)} statement entries   ·   {len(self.extra)} unmatched in Tally",
+            f"Net movement   ·   Statement {rupees(net)}    Tally {rupees(book)}    Difference {rupees(net-book)}",
+            "Movement only. Equal totals can still contain unmatched entries.",
+            "\nStatement exceptions",
+        ]
+        lines.extend(
+            r["status"] + "\n" + self.compare(r)
+            for r in self.rows
+            if not r["match"] or r["status"] != "In Tally"
+        )
+        lines.append("\nUnmatched in Tally")
+        lines.extend(
+            f"{r['date']} · {rupees(r['amount'])} · #{r['number']} · {r['ledger']} · {r['reference']} · {r['description']}"
+            for r in self.extra
+        )
+        text = "\n".join(lines)
+        report(
+            self.root,
+            "Bank reconciliation",
+            text,
+            lambda: self.save_text("reconciliation.txt", text),
+        )
+
+    def activity(self):
+        text = (
+            "Time (UTC)   /   Run   /   Company   /   Bank   /   Reference   /   Event   /   Detail\n\n"
+            + "\n".join("   ·   ".join(x for x in row if x) for row in self.j.events())
+        )
+        report(
+            self.root,
+            "Activity log",
+            text,
+            lambda: self.save_text("bankbridge-log.txt", text),
+        )
+
+    def save_text(self, name, text):
+        path = filedialog.asksaveasfilename(initialfile=name, defaultextension=".txt")
+        if path:
+            Path(path).write_text(text, encoding="utf-8")
+
+    def mapping(self):
+        if not self.path:
+            return self.say("Select a file with Open statement first.")
+        d = dialog(self.root, "Map columns", 630, 510)
+        p = panel(d)
+        label(p, "Map spreadsheet columns", 21, bold=True).pack(fill="x")
+        label(
+            p,
+            "Enter column letters. Use Debit and Credit or Amount and Dr/Cr.",
+            14,
+            MUTED,
+        ).pack(fill="x", pady=12)
+        form = frame(p)
+        form.pack(fill="x")
+        fields = {}
+        for i, (key, name) in enumerate(
+            [
+                ("header", "Header row"),
+                ("date", "Date"),
+                ("description", "Narration"),
+                ("out", "Debit"),
+                ("in", "Credit"),
+                ("amount", "Amount"),
+                ("side", "Dr/Cr"),
+                ("ref", "Reference"),
+                ("balance", "Balance"),
+                ("ledger", "Counter-ledger"),
+            ]
+        ):
+            label(form, name, 13).grid(
+                row=i // 2, column=i % 2 * 2, sticky="w", padx=8, pady=10
+            )
+            fields[key] = ttk.Entry(form, width=9)
+            fields[key].grid(row=i // 2, column=i % 2 * 2 + 1, padx=8)
+        fields["header"].insert(0, "1")
+        signed = tk.BooleanVar()
+        check(
+            p, "Positive amounts are receipts and negative amounts are payments", signed
+        ).pack(fill="x", pady=12)
+
+        def apply():
+            mapping = {k: v.get().strip() for k, v in fields.items()}
+            mapping["signed"] = signed.get()
+            d.destroy()
+            self.load(self.path, mapping)
+
+        button(p, "Apply mapping", apply, True).pack(side="right")
+
+    def export(self):
+        if not all(self.dest()):
+            return self.say("Enter your company and bank ledger first.")
+        batch = [r for r in self.rows if r["status"] == "Ready"]
+        if self.data["issues"] or not batch:
+            return
+        if not messagebox.askyesno(
+            "Export XML",
+            f"Export {len(batch)} ready rows out of {len(self.rows)}? Manual imports are outside the local posting history.",
+        ):
+            return
+        path = filedialog.asksaveasfilename(
+            initialfile="Bankbridge.xml", defaultextension=".xml"
+        )
+        if path:
+            Path(path).write_bytes(tally.vouchers(*self.dest(), batch))
+            self.j.log("export", *self.dest(), "XML exported", f"{len(batch)} rows")
+            self.say(f"Exported {len(batch)} vouchers.")
+
+    def send(self, auto=False):
+        if self.path == SAMPLE:
+            return messagebox.showinfo(
+                "Example", "Use XML export for this sample. Live posting is disabled."
+            )
+        if not all(self.dest()) or not self.port:
+            return self.setup()
+        if self.books is None:
+            return self.sync(after=lambda: self.send(False))
+        n = sum(r["status"] == "Ready" for r in self.rows)
+        if not n:
+            return self.say("No entries are ready to post.")
+        c, b = self.dest()
+        port = self.port
+        if not auto and not messagebox.askyesno(
+            "Post vouchers",
+            f"{c}  /  {b}\n\nPost all {n} ready entries, including filtered rows? {len(self.rows)-n} other rows will be skipped.\n\nCancel run stops future entries and keeps confirmed vouchers.",
+        ):
+            return
+
+        def progress(done, total):
+            self.events.put(lambda: self.say(f"Posting {done} of {total}…"))
+
+        def done(result):
+            self.books = None
+            self.rebuild()
+            self.say(result)
+            if not self.cancel.is_set():
+                self.sync(
+                    after=lambda: self.say(
+                        result + " · Tally rechecked. Open Reconciliation for details."
+                    )
+                )
+
+        def fail(err):
+            self.books = None
+            self.rebuild()
+            messagebox.showwarning("Run stopped", str(err))
+
+        self.worker(
+            lambda: e.post(
+                self.j, self.data, c, b, port, self.rows, self.cancel, progress
+            ),
+            done,
+            "Verifying the latest vouchers before posting…",
+            fail,
+        )
 
 
 def main():
     if "--reconcile" in sys.argv:
         import reconcile
 
-        reconcile.run(DB)
+        return reconcile.run(DB)
+    root = tk.Tk()
+    icon = SAMPLE.with_name("Bankbridge.png")
+    if icon.exists() and sys.platform != "darwin":
+        root.iconphoto(True, tk.PhotoImage(file=str(icon)))
+    if "--smoke" in sys.argv:
+        with tempfile.TemporaryDirectory() as home:
+            gui = Desktop(root, e.Journal(Path(home) / "test.sqlite"), True)
+            gui.path = SAMPLE
+            gui.loaded(e.parse_file(SAMPLE))
+            root.update()
+            assert len(gui.tree.get_children()) == 3 and not gui.data["issues"]
+            root.geometry("1000x650")
+            gui.j.log("test", *gui.dest(), "Sending", "", gui.rows[0]["id"], "pending")
+            gui.rebuild()
+            root.update()
+            assert gui.rows[0]["status"] == "Pending"
+            assert gui.stop.winfo_ismapped()
+            assert gui.actions[2].winfo_ismapped() and not gui.actions[2].instate(
+                ["disabled"]
+            )
+            gui.pending()
+            root.update()
+            d = root.grab_current()
+            assert d is not None and d.title() == "Resolve pending entry"
+            d.destroy()
+            e.resolve(gui.j, *gui.dest(), gui.rows[0], False)
+            gui.rebuild()
+            assert not gui.j.history()
+            root.destroy()
+            Path(sys.argv[sys.argv.index("--smoke") + 1]).write_text("OK")
         return
-    url = f"http://127.0.0.1:{PORT}/"
-    server = create_server(
-        app,
-        host="127.0.0.1",
-        port=PORT,
-        threads=4,
-        max_request_body_size=17 * 1024 * 1024,
-    )
-    print("Bankbridge is running at " + url + "  |  Press Ctrl+C to quit.", flush=True)
-    if not os.getenv("NO_BROWSER"):
-        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
-    server.run()
+    gui = Desktop(root, e.Journal())
+    root.mainloop()
 
 
 if __name__ == "__main__":

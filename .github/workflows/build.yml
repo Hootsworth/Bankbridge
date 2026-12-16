@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ['site/**', '.github/workflows/pages.yml']
+    paths-ignore: ['landing/**', '.github/workflows/release.yml', 'README.md']
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: windows-2025, platform: Windows-x64, ext: '.exe' }
+          - { runner: windows-2025, platform: Windows-x64 }
           - { runner: macos-15, platform: macOS-arm64 }
           - { runner: macos-15-intel, platform: macOS-x64 }
           - { runner: ubuntu-22.04, platform: Linux-x64 }
@@ -20,24 +20,36 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements.txt xlwt==1.3.0 pyinstaller==6.16.0
+      - run: python -m pip install -r requirements.txt xlwt==1.3.0 pyinstaller==6.16.0 pillow==11.3.0
       - run: python -m unittest -v
-      - run: node --check static/app.js
-      - run: python -m PyInstaller --onefile --name Bankbridge --add-data "index.html:." --add-data "static:static" app.py
-      - run: python smoke.py dist/Bankbridge${{ matrix.ext }}
-      - name: Archive
+      - run: python build_icon.py
+      - name: Build, test and archive desktop application
         shell: bash
         run: |
+          set -eu
+          args=(--windowed --name Bankbridge --add-data "static/sample.xlsx:static" --add-data "build/Bankbridge.png:static" --exclude-module PIL)
+          if [[ "$RUNNER_OS" = Windows ]]; then
+            python -m PyInstaller "${args[@]}" --onefile --icon build/Bankbridge.ico app.py
+            python smoke.py dist/Bankbridge.exe
+          elif [[ "$RUNNER_OS" = macOS ]]; then
+            python -m PyInstaller "${args[@]}" --onedir --icon build/Bankbridge.icns --osx-bundle-identifier me.hootsworth.bankbridge app.py
+            python smoke.py dist/Bankbridge.app/Contents/MacOS/Bankbridge
+          else
+            python -m PyInstaller "${args[@]}" --onefile app.py
+            xvfb-run -a python smoke.py dist/Bankbridge
+          fi
           cp README.md dist/
           cd dist
           if [[ "$RUNNER_OS" = Windows ]]; then
             python -m zipfile -c Bankbridge-Windows-x64.zip Bankbridge.exe README.md
+          elif [[ "$RUNNER_OS" = macOS ]]; then
+            tar -czf Bankbridge-${{ matrix.platform }}.tar.gz Bankbridge.app README.md
           else
             tar -czf Bankbridge-${{ matrix.platform }}.tar.gz Bankbridge README.md
           fi

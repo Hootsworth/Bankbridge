@@ -46,13 +46,15 @@ jobs:
       - name: Publish all five archives together
         run: |
           cat > notes.md <<'NOTES'
-          Portable Bankbridge for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Bankbridge.exe on Windows or ./Bankbridge from a terminal on macOS and Linux. Keep the terminal open. Python is included.
+          Portable Bankbridge for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Bankbridge.exe on Windows, Bankbridge.app on macOS, or ./Bankbridge on Linux. Python is included.
 
-          - Convert INR bank statements into TallyPrime Receipt and Payment vouchers. Export XML or connect to a local TallyPrime HTTP server.
+          - Convert INR bank statements into TallyPrime Payment, Receipt and Contra vouchers. Export XML or connect to a local TallyPrime HTTP server.
+          - Native desktop app with no web server or AI. Approve missing ledgers in bulk and remember corrections.
+          - Cancel a batch or resolve individual pending rows without repeating confirmed sends. Compare movements with Tally and export an activity log.
           - Handles common spreadsheet layout problems and supports manual column mapping.
           - Each packaged app passed startup and sample-import tests on its target runner.
 
-          **Before live use** — Test on a company copy. Tally responses were simulated. Check the destination, totals and prior entries before enabling automatic posting. Duplicate tracking covers local sends only. These binaries have no publisher signature or Apple notarization. Compare SHA-256 digests or use the source installation if the binary is blocked.
+          **Before live use** — Test on a company copy. Tally responses were simulated. Check the destination, totals and prior entries before enabling automatic posting. The app checks Tally vouchers and local history. Review exceptions before using automatic posting. These binaries have no publisher signature or Apple notarization. Compare SHA-256 digests or use the source installation if the binary is blocked.
 
           [Setup and limitations](https://github.com/Hootsworth/Bankbridge#readme)
           NOTES

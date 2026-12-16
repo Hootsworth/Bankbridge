@@ -26,6 +26,7 @@ aliases = {
     "date": "date|transactiondate|txndate|trandate|transdate|postingdate|transactiondatetime|txndatetime|txndt|transactiondt|bookdate|transactiondateandtime|txndateandtime|transactiondt|tranposteddate|trandt|transactionposteddate",
     "value": "valuedate|valuedt",
     "description": "description|transactiondescription|narration|particulars|remarks|transactionremarks|txndescription|transactionparticulars|details|transactiondetails|txndetails|transactionnarration|narrative|transaction|transactionnarrative|narrationdetails|transactionparticular|transactiondetailsremarks|txnnarration|descriptionremarks|transactionremark|particular",
+    "ledger": "counterledger|counterpartyledger|partyledger|tallyledger|ledgername|ledger|oppositeledger",
     "ref": "reference|referenceno|refno|chqrefno|chequeno|chqno|chequereferenceno|refnochequeno|chequerefno|chqrefnumber|utr|utrno|transactionid|chequenorefno|instrumentno|chequenumber|chqref|chqnorefno|refnumber|chequenoreferenceno|referencenumber|refchequeno|chequeinstrumentno",
     "out": "withdrawals|withdrawal|withdrawalamt|withdrawalamount|debit|debited|debitamount|debitamt|dr|amountdr|dramount|withdrawaldr|withdrawalsdr|debitdr|paidout|debitwithdrawals|debitwithdrawal|debitamtinrs|withdrawalamountdr|debitamountdr|withdrawalamtdr|withdrawalamtinrs|withdrawalamountinrs|debitinrs|debits|withdrawalamountinr",
     "in": "deposits|deposit|depositamt|depositamount|credit|credited|creditamount|creditamt|cr|amountcr|cramount|depositcr|depositscr|creditcr|paidin|creditdeposits|creditdeposit|creditamtinrs|depositamountcr|creditamountcr|depositamtcr|depositamountinrs|depositamtinrs|creditinrs|credits",
@@ -59,6 +60,7 @@ def columns(row):
             "amount",
             "side",
             "description",
+            "ledger",
             "balance",
         }:
             raise ValueError(
@@ -329,6 +331,7 @@ def parse(data, mapping=None):
                         row=i,
                         date=dt,
                         description=desc,
+                        supplied=clean(get("ledger")),
                         reference=clean(get("ref")),
                         balance=clean(get("balance")),
                         amount=f"{amt:.2f}",

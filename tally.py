@@ -3,6 +3,9 @@ from defusedxml.ElementTree import fromstring
 from http.client import HTTPConnection
 from decimal import Decimal
 import os, re
+from pathlib import Path
+from datetime import datetime
+from xml.etree.ElementTree import ParseError
 
 
 def add(p, k, v=None, **attrs):
@@ -40,16 +43,22 @@ def encode(root):
     return data
 
 
-def request(data):
-    conn = HTTPConnection("127.0.0.1", int(os.getenv("TALLY_PORT", "9000")), timeout=15)
+def request(data, port=None, timeout=20):
+    conn = HTTPConnection(
+        "127.0.0.1", int(port or os.getenv("TALLY_PORT", "9000")), timeout=timeout
+    )
     try:
         conn.request("POST", "/", data, {"Content-Type": "text/xml; charset=utf-8"})
         resp = conn.getresponse()
         if resp.status != 200:
             raise ValueError("Tally HTTP error " + str(resp.status))
-        raw = resp.read(32000000)
+        raw = resp.read(32000001)
+        if len(raw) > 32000000:
+            raise ValueError(
+                "Tally response too large. Select a shorter statement period."
+            )
         if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-            raw = raw.decode("utf-16").encode()
+            raw = re.sub(r"<\?xml[^>]*\?>", "", raw.decode("utf-16")).encode()
         root = fromstring(re.sub(rb"&#0*4;", b"", raw))
         error = root.findtext(".//LINEERROR")
         if error or root.findtext(".//STATUS") == "0":
@@ -63,7 +72,7 @@ def request(data):
         conn.close()
 
 
-def collection(kind, company=""):
+def collection(kind, company="", port=None, timeout=20):
     root, body, desc = envelope("Export", company)
     col = add(
         add(add(desc, "TDL"), "TDLMESSAGE"),
@@ -73,7 +82,7 @@ def collection(kind, company=""):
     )
     add(col, "TYPE", kind)
     add(col, "NATIVEMETHOD", "Name, Parent" if company else "Name")
-    response = request(encode(root))
+    response = request(encode(root), port, timeout)
     names = {}
     for item in response.iter(kind.upper()):
         name = item.get("NAME") or item.findtext("NAME")
@@ -91,7 +100,7 @@ def vouchers(company, bank, rows):
     data = add(body, "REQUESTDATA")
     for row in rows:
         amount = Decimal(row["amount"])
-        kind = "Receipt" if amount > 0 else "Payment"
+        kind = row.get("kind") or ("Receipt" if amount > 0 else "Payment")
         v = add(
             add(data, "TALLYMESSAGE"),
             "VOUCHER",
@@ -118,8 +127,8 @@ def vouchers(company, bank, rows):
     return encode(root)
 
 
-def send(data):
-    result = request(data)
+def send(data, port=None):
+    result = request(data, port)
     if result.findtext(".//CREATED") != "1" or any(
         int(result.findtext(".//" + tag, "0"))
         for tag in [
@@ -131,4 +140,106 @@ def send(data):
             "DELETED",
         ]
     ):
-        raise ValueError("Expected one created voucher. Check the Tally import log.")
+        raise ValueError("Expected one created record. Check the Tally import log.")
+
+
+def detect(saved=None):
+    """Only try a configured endpoint, known installation settings or the default."""
+    ports = [saved or os.getenv("TALLY_PORT")]
+    if not ports[0] and os.name == "nt":
+        for var in ["ProgramFiles", "ProgramFiles(x86)"]:
+            if not os.getenv(var):
+                continue
+            ini = Path(os.environ[var]) / "TallyPrime" / "tally.ini"
+            try:
+                text = ini.read_text(errors="ignore").replace("\x00", "")
+                ports.extend(
+                    re.findall(
+                        r"(?im)^\s*(?:ServerPort|ODBCPort|Port)\s*=\s*(\d+)\s*$", text
+                    )
+                )
+            except OSError:
+                pass
+    if not ports[0]:
+        ports.append(9000)
+    why = "No connection"
+    for port in dict.fromkeys(ports):
+        if not port:
+            continue
+        try:
+            if not 1 <= int(port) <= 65535:
+                raise ValueError("Invalid port")
+            return int(port), sorted(collection("Company", port=int(port), timeout=3))
+        except Exception as e:
+            why = str(e)
+    raise ValueError(why)
+
+
+def create_ledger(company, name, group, port):
+    if not group.strip() or not name.strip():
+        raise ValueError("A name and group are required.")
+    root, body, desc = envelope("Import Data", company)
+    desc.find("REPORTNAME").text = "All Masters"
+    ledger = add(
+        add(add(body, "REQUESTDATA"), "TALLYMESSAGE"),
+        "LEDGER",
+        NAME=name,
+        ACTION="Create",
+    )
+    add(ledger, "NAME", name)
+    add(ledger, "PARENT", group)
+    send(encode(root), port)
+
+
+def bank_entries(company, bank, start, end, port):
+    root, body, desc = envelope("Export", company)
+    sv = desc.find("STATICVARIABLES")
+    for k, d in [("SVFROMDATE", start), ("SVTODATE", end)]:
+        add(sv, k, datetime.fromisoformat(d).strftime("%d-%b-%Y"), TYPE="Date")
+    msg = add(add(desc, "TDL"), "TDLMESSAGE")
+    col = add(msg, "COLLECTION", NAME="BridgeCollection", ISINITIALIZE="Yes")
+    add(col, "TYPE", "Voucher")
+    add(
+        col,
+        "NATIVEMETHOD",
+        "Date, MasterID, VoucherNumber, Reference, Narration, IsCancelled, IsOptional, AllLedgerEntries.*",
+    )
+    result = request(encode(root), port)
+    if result.find(".//COLLECTION") is None:
+        raise ValueError("Tally did not return a voucher collection. Posting paused.")
+    records = []
+    for v in result.iter("VOUCHER"):
+        if any(
+            v.findtext(k, "").strip().lower() == "yes"
+            for k in ["ISCANCELLED", "ISOPTIONAL"]
+        ):
+            continue
+        entries = v.findall("ALLLEDGERENTRIES.LIST") or v.findall("LEDGERENTRIES.LIST")
+        if not entries or any(not n.findtext("LEDGERNAME") for n in entries):
+            raise ValueError(
+                "Incomplete ledger data in Tally response. Cannot verify duplicates."
+            )
+        for i, n in enumerate(entries):
+            if n.findtext("LEDGERNAME").strip().casefold() != bank.casefold():
+                continue
+            dt = (
+                datetime.strptime(v.findtext("DATE", "").strip(), "%Y%m%d")
+                .date()
+                .isoformat()
+            )
+            if not start <= dt <= end:
+                continue
+            amount = -Decimal(n.findtext("AMOUNT", "").strip().replace(",", ""))
+            others = [x.findtext("LEDGERNAME") for x in entries if x is not n]
+            records.append(
+                dict(
+                    date=dt,
+                    amount=f"{amount:.2f}",
+                    reference=v.findtext("REFERENCE", ""),
+                    description=v.findtext("NARRATION", ""),
+                    ledger=", ".join(others),
+                    number=v.findtext("VOUCHERNUMBER", "")
+                    or v.findtext("MASTERID", ""),
+                )
+            )
+    return records
