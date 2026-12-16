@@ -1,0 +1,16 @@
+.deps/
+.venv/
+__pycache__/
+*.sqlite*
+.env
+*.zip
+*.spec
+dist/
+build/
+.DS_Store
+*.xlsx
+!static/sample.xlsx
+*.xls
+*.csv
+*.xml
+*.log

@@ -1,0 +1,389 @@
+import re, unicodedata
+from itertools import zip_longest
+from readers import sheets
+from datetime import datetime, date
+from decimal import Decimal, InvalidOperation
+from openpyxl.utils.datetime import from_excel
+
+
+def clean(x):
+    return (
+        ""
+        if x is None
+        else unicodedata.normalize("NFC", str(x))
+        .replace("\u200b", "")
+        .replace("\ufeff", "")
+        .replace("\xa0", " ")
+        .strip()
+    )
+
+
+def key(x):
+    return re.sub("[^a-z0-9]", "", clean(x).lower())
+
+
+aliases = {
+    "date": "date|transactiondate|txndate|trandate|transdate|postingdate|transactiondatetime|txndatetime|txndt|transactiondt|bookdate|transactiondateandtime|txndateandtime|transactiondt|tranposteddate|trandt|transactionposteddate",
+    "value": "valuedate|valuedt",
+    "description": "description|transactiondescription|narration|particulars|remarks|transactionremarks|txndescription|transactionparticulars|details|transactiondetails|txndetails|transactionnarration|narrative|transaction|transactionnarrative|narrationdetails|transactionparticular|transactiondetailsremarks|txnnarration|descriptionremarks|transactionremark|particular",
+    "ref": "reference|referenceno|refno|chqrefno|chequeno|chqno|chequereferenceno|refnochequeno|chequerefno|chqrefnumber|utr|utrno|transactionid|chequenorefno|instrumentno|chequenumber|chqref|chqnorefno|refnumber|chequenoreferenceno|referencenumber|refchequeno|chequeinstrumentno",
+    "out": "withdrawals|withdrawal|withdrawalamt|withdrawalamount|debit|debited|debitamount|debitamt|dr|amountdr|dramount|withdrawaldr|withdrawalsdr|debitdr|paidout|debitwithdrawals|debitwithdrawal|debitamtinrs|withdrawalamountdr|debitamountdr|withdrawalamtdr|withdrawalamtinrs|withdrawalamountinrs|debitinrs|debits|withdrawalamountinr",
+    "in": "deposits|deposit|depositamt|depositamount|credit|credited|creditamount|creditamt|cr|amountcr|cramount|depositcr|depositscr|creditcr|paidin|creditdeposits|creditdeposit|creditamtinrs|depositamountcr|creditamountcr|depositamtcr|depositamountinrs|depositamtinrs|creditinrs|credits",
+    "amount": "amount|transactionamount|txnamount|amt|transactionamt",
+    "side": "drcr|crdr|debitcredit|creditdebit|type|transactiontype|txntype|drcrindicator|dc|cd|drcrindicator",
+    "balance": "balance|closingbalance|availablebalance|runningbalance|balanceamt|balanceamount|balanceinr|balanceaftertransaction|closingbal|runningbal|bal|balanceinrs|balancecrdr|balancedrcr|balanceinaccountcurrency",
+}
+lookup = {a: k for k, v in aliases.items() for a in v.split("|")}
+
+
+def columns(row):
+    found = {}
+    duplicates = set()
+    for i, c in enumerate(row):
+        name = lookup.get(key(c)) or lookup.get(re.sub("(inr|rs|rupees)$", "", key(c)))
+        if name:
+            if name in found:
+                duplicates.add(name)
+            found.setdefault(name, i)
+    if "date" not in found and "value" in found:
+        found["date"] = found["value"]
+    if (
+        "date" in found
+        and "description" in found
+        and ({"in", "out"} <= found.keys() or "amount" in found)
+    ):
+        if duplicates & {
+            "date",
+            "out",
+            "in",
+            "amount",
+            "side",
+            "description",
+            "balance",
+        }:
+            raise ValueError(
+                "Ambiguous column headings. Select the correct columns manually."
+            )
+        if "amount" in found and ("out" in found or "in" in found):
+            raise ValueError(
+                "Multiple amount layouts. Select the correct columns manually."
+            )
+        return found
+
+
+def money(x):
+    s = (
+        re.sub(r"(?i)^(?:INR|Rs\.?|₹)\s*", "", clean(x))
+        .replace("−", "-")
+        .replace("–", "-")
+        .strip()
+    )
+    if s in ("", "-", "--"):
+        return Decimal(0)
+    neg = s.startswith("(") and s.endswith(")")
+    if neg:
+        s = s[1:-1]
+    if neg and s.startswith(("+", "-")):
+        raise ValueError("Conflicting signs")
+    if s.endswith("-") and not s.startswith(("+", "-")) and not neg:
+        s = "-" + s[:-1]
+    if not re.fullmatch(
+        r"[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(?:\.[0-9]+)?",
+        s,
+    ):
+        raise ValueError("Check the amount format")
+    n = Decimal(s.replace(",", ""))
+    if abs(n) >= 10**14 or n != n.quantize(Decimal(".01")):
+        raise ValueError("Check amount or paise")
+    return -n if neg else n
+
+
+def day(x, epoch=None):
+    if epoch and isinstance(x, (int, float)) and 20000 <= x < 80000:
+        x = from_excel(x, epoch)
+    if isinstance(x, date):
+        return x.strftime("%Y-%m-%d")
+    s = re.split(r"[ T]\d{1,2}:", clean(x))[0]
+    s = re.sub(r"[/ .]+", "-", s)
+    for f in (
+        "%d-%m-%Y",
+        "%d-%m-%y",
+        "%d-%b-%Y",
+        "%d-%b-%y",
+        "%Y-%m-%d",
+        "%d-%B-%Y",
+        "%Y%m%d",
+    ):
+        try:
+            return datetime.strptime(s, f).date().isoformat()
+        except ValueError:
+            pass
+    raise ValueError("Check transaction date")
+
+
+def parse(data, mapping=None):
+    mapping = mapping or {}
+    if mapping:
+        from openpyxl.utils import column_index_from_string
+
+        mapped = {
+            k: column_index_from_string(v.upper()) - 1
+            for k, v in mapping.items()
+            if k in aliases and v
+        }
+        if not {"date", "description"} <= mapped.keys() or not (
+            {"in", "out"} <= mapped.keys() or "amount" in mapped
+        ):
+            raise ValueError(
+                "Map date, narration and either debit and credit or amount"
+            )
+        if len(set(mapped.values())) != len(mapped):
+            raise ValueError("Use different columns for each field")
+    result = []
+    issues = []
+    accounts = set()
+    holders = set()
+    count = 0
+    for name, rows, epoch in sheets(data):
+        previous = ()
+        last_row = 0
+        cols = None
+        start = len(result)
+        nonempty = False
+        for i, row in enumerate(rows, 1):
+            count += 1
+            if len(row) > 512:
+                raise ValueError("Remove columns beyond 512")
+            if count > 50000:
+                raise ValueError("Split files over 50,000 rows")
+            line = " ".join(clean(x) for x in row if clean(x))
+            if not line:
+                continue
+            nonempty = True
+            if mapping and i == int(mapping["header"]):
+                cols = mapped
+                continue
+            if re.fullmatch(
+                r"(?i)(?:page\s*\d+\s*(?:(?:of|/)\s*\d+)?|[-_=* ]{4,})", line
+            ):
+                continue
+            if not mapping and (
+                not cols
+                or any(
+                    key(c)
+                    in (
+                        "date",
+                        "txndate",
+                        "transactiondate",
+                        "trandate",
+                        "valuedate",
+                        "postingdate",
+                        "transdate",
+                        "txndt",
+                    )
+                    for c in row
+                )
+            ):
+                header = None
+                if (
+                    not cols
+                    and previous
+                    and any(
+                        key(c)
+                        in (
+                            "txn",
+                            "transaction",
+                            "tran",
+                            "withdrawal",
+                            "deposit",
+                            "debit",
+                            "credit",
+                        )
+                        for c in previous
+                    )
+                ):
+                    combined = []
+                    for a, b in zip_longest(previous, row, fillvalue=""):
+                        joined = clean(a) + " " + clean(b)
+                        combined.append(
+                            joined
+                            if key(joined) in lookup
+                            else b if key(b) in lookup else a
+                        )
+                    header = columns(combined)
+                if not header:
+                    header = columns(row)
+                if header:
+                    cols = header
+                    last_row = 0
+                    continue
+            if not cols:
+                previous = row
+                match = re.search(
+                    r"(?i)\b(?:account|a\s*/?\s*c|acct)\s*(?:number|no\.?|#)\s*[:=-]?\s*([0-9xX*]{6,24})(?![\w.-])",
+                    line,
+                )
+                if match:
+                    if re.match(r"\s+\d", line[match.end() :]):
+                        raise ValueError(
+                            "Verify the full account number without spaces."
+                        )
+                    if len(match[1]) > 15 and any(
+                        isinstance(x, (int, float)) for x in row
+                    ):
+                        raise ValueError(
+                            "Store long account numbers as text to avoid lost digits."
+                        )
+                    accounts.add(match[1])
+                m = re.match(
+                    r"(?i)(?:account (?:holder(?: name)?|name)|customer name|name)\s*[:=-]?\s+(.+)",
+                    line,
+                )
+                if m:
+                    holders.add(m[1][:120])
+                continue
+            if re.match(
+                r"(?i)^(?:account|a\s*/?\s*c|acct)\s*(?:number|no\.?|#)\s*[:=-]?\s*[0-9xX*]{6}",
+                line,
+            ):
+                raise ValueError(
+                    "Account information inside the transaction table. Separate accounts or remove repeated metadata."
+                )
+            get = lambda k: row[cols[k]] if k in cols and cols[k] < len(row) else None
+            if re.match(
+                r"(?i)^(?:grand total|totals?|opening balance|closing balance|statement summary|end of statement|\*{3,})(?:\s|$)",
+                line,
+            ) and not re.search(r"\d[/.-]\d{1,2}[/.-]\d", line):
+                continue
+            try:
+                desc = clean(get("description"))
+                if (
+                    desc
+                    and last_row == i - 1
+                    and result
+                    and not any(
+                        clean(v) for j, v in enumerate(row) if j != cols["description"]
+                    )
+                ):
+                    if re.match(
+                        r"(?i)^(?:UPI/|NEFT/|IMPS/|UTR[:/]|REF[:/]|[0-9]{8,}$)", desc
+                    ):
+                        result[-1]["description"] += " " + desc
+                        last_row = i
+                        continue
+                dt = day(get("date"), epoch)
+                if not desc:
+                    raise ValueError("Missing narration")
+                if "out" in cols and "in" in cols:
+
+                    def split_amount(field, expected):
+                        text = clean(get(field))
+                        suffix = re.search(r"(?i)(dr|cr)\.?$", text)
+                        if suffix and suffix[1].lower() != expected:
+                            raise ValueError("Conflicting amount indicator")
+                        return money(text[: suffix.start()] if suffix else text)
+
+                    cr, dr = split_amount("in", "cr"), split_amount("out", "dr")
+                    if min(cr, dr) < 0 or bool(cr) == bool(dr):
+                        raise ValueError("Expected one positive debit or credit")
+                    amt = cr - dr
+                else:
+                    val = clean(get("amount"))
+                    suffix = re.search(r"(?i)(dr|cr)\.?$", val)
+                    amt = money(val[: suffix.start()] if suffix else val)
+                    side = key(get("side"))
+
+                    def sign(s):
+                        if s in ("d", "dr", "debit", "withdrawal", "debited"):
+                            return -1
+                        if s in ("c", "cr", "credit", "deposit", "credited"):
+                            return 1
+                        raise ValueError("Unknown debit/credit indicator")
+
+                    if side or suffix:
+                        direction = sign(side or key(suffix[1]))
+                        if (
+                            suffix
+                            and sign(key(suffix[1])) != direction
+                            or amt < 0
+                            and direction > 0
+                        ):
+                            raise ValueError("Conflicting debit/credit")
+                        amt = abs(amt) * direction
+                    elif (
+                        amt > 0
+                        and not val.startswith("+")
+                        and not mapping.get("signed")
+                    ):
+                        raise ValueError(
+                            "Unsigned amount needs a debit/credit indicator"
+                        )
+                    if not amt:
+                        raise ValueError("Zero amount")
+                if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", line):
+                    raise ValueError("Invalid control character")
+                last_row = i
+                result.append(
+                    dict(
+                        sheet=name,
+                        row=i,
+                        date=dt,
+                        description=desc,
+                        reference=clean(get("ref")),
+                        balance=clean(get("balance")),
+                        amount=f"{amt:.2f}",
+                    )
+                )
+            except (ValueError, InvalidOperation) as e:
+                if len(issues) < 100:
+                    issues.append(f"{name} · row {i} — {e}")
+        issues.extend(check_balances(result[start:]))
+        if nonempty and len(result) == start:
+            issues.append(
+                f"{name} — no recognised transactions. Check column headings."
+            )
+    if len(accounts) > 1 or len(holders) > 1:
+        raise ValueError("Separate the accounts into individual files")
+    if not result and not issues:
+        raise ValueError("Empty statement")
+    return dict(
+        rows=result,
+        issues=issues,
+        account=next(iter(accounts), ""),
+        holder=next(iter(holders), ""),
+    )
+
+
+def check_balances(rows):
+    """Check adjacent balances in chronological or reverse statement order."""
+
+    def balance(s):
+        suffix = re.search(r"(?i)(cr|dr)\.?$", s)
+        if not suffix:
+            return money(s)
+        n = money(s[: suffix.start()])
+        return -abs(n) if key(suffix[1]) == "dr" else n
+
+    problems = []
+    for r in rows:
+        if r["balance"] in ("", "-", "--"):
+            continue
+        try:
+            balance(r["balance"])
+        except (ValueError, InvalidOperation):
+            problems.append(f"{r['sheet']} · row {r['row']} — unrecognised balance")
+    if problems:
+        return problems
+    errors = [[], []]
+    for a, b in zip(rows, rows[1:]):
+        if any(r["balance"] in ("", "-", "--") for r in (a, b)):
+            continue
+        diff = balance(b["balance"]) - balance(a["balance"])
+        if diff != Decimal(b["amount"]) or b["date"] < a["date"]:
+            errors[0].append(b)
+        if -diff != Decimal(a["amount"]) or b["date"] > a["date"]:
+            errors[1].append(a)
+    return [
+        f"{r['sheet']} · row {r['row']} — running balance or date order mismatch"
+        for r in min(errors, key=len)[:100]
+    ]
