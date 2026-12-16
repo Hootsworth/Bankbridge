@@ -1,5 +1,7 @@
 # Bankbridge
 
+[Download Bankbridge for Windows, macOS or Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [Release checksums](https://github.com/Hootsworth/Bankbridge/releases/latest/download/SHA256SUMS.txt)
+
 Local INR bank statement converter and TallyPrime voucher sender. The Tally HTTP integration has been tested with simulated responses. Verify live posting on your own installation. Start with a copy of the company and compare the vouchers against the original statement before enabling automation.
 
 ## Download
