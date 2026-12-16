@@ -1,4 +1,4 @@
-# Bankbridge Desktop 1.3
+# Bankbridge Desktop 1.3.1
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 
@@ -42,3 +42,9 @@ Install Python 3.11 or 3.12 with Tk 8.6 or later. Use start.bat on Windows or st
 The former browser client returned HTTP 400 for all import errors. It also compared the CREATED value literally, so a padded count could look like failure. A 400 from /api/post does not establish that the voucher was rejected. Check the prior BB- reference before any retry.
 
 The desktop importer normalises Tally response counters, surfaces error text and records the outcome in Activity log. After an ambiguous reply it queries the bank ledger for the same day. An exact match by reference marker, amount, ledger and date stops the run and records the entry as present. Other uncertain results stay pending. Use Tally import log to inspect recent Tally.imp entries locally if that file is available. It may contain entries from other companies. Avoid sharing financial data in public issues.
+
+### Duplicate checks in 1.3.1
+
+The statement table and the Tally voucher response are separate sources. Bankbridge now requests vouchers for the selected bank only. If Tally returns incomplete ledger details, it tries a broader read of that ledger automatically. If verification still fails, the statement stays open and the Activity log shows the first affected voucher when available. Check the voucher in Tally and then choose **Check in Tally**. Reconnecting is only needed for a lost connection. Live posting stays paused while results are uncertain. XML export does not verify duplicates by itself.
+
+Spreadsheet headers may include Payment and Receipt (also Reciept). Ledger provides a suggested counter-ledger. Voucher and Status are display fields and cannot establish that a transaction is posted.

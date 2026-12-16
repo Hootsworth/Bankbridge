@@ -90,7 +90,7 @@ class Desktop:
         nav("Tally import log", self.tally_log)
         nav("Map columns", self.mapping)
         nav("Open example", lambda: self.load(SAMPLE))
-        label(side, "Desktop   /   1.3.0", 12, "#A9BED1").pack(
+        label(side, "Desktop   /   1.3.1", 12, "#A9BED1").pack(
             side="bottom", padx=20, pady=22, anchor="w"
         )
         self.badge = label(side, "Checking Tally…", 13, "#9ADCC7", True, cursor="hand2")
@@ -520,13 +520,28 @@ class Desktop:
                 self.missing()
 
         def failed(err):
-            self.port = None
-            self.badge.config(text="Check connection")
             self.books = None
+            self.extra = []
+            if isinstance(err, tally.VoucherReadError):
+                self.pause.set(True)
+                if hasattr(err, "ledgers"):
+                    self.set_ledgers(err.ledgers)
+                self.rebuild()
+                self.say(
+                    "Tally connected · Duplicate check incomplete. Review the activity log. Live posting paused."
+                )
+                self.j.log("check", c, b, "Duplicate check incomplete", str(err))
+                messagebox.showwarning(
+                    "Tally voucher details unavailable",
+                    str(err)
+                    + "\n\nThe statement is still open. Review entries or resolve pending rows. Use Check in Tally after correcting the voucher. No automatic retry.",
+                )
+                return
+            if isinstance(err.__cause__, OSError):
+                self.port = None
+                self.badge.config(text="Check connection")
             self.rebuild()
-            messagebox.showerror(
-                "Cannot check Tally", str(err) + "\n\nUse Connection to retry."
-            )
+            messagebox.showerror("Cannot check Tally", str(err))
 
         self.worker(
             lambda: e.snapshot(c, b, self.data, port),
@@ -1200,7 +1215,12 @@ class Desktop:
             return
         if not messagebox.askyesno(
             "Export XML",
-            f"Export {len(batch)} ready rows out of {len(self.rows)}? Manual imports are outside the local posting history.",
+            (
+                "No completed Tally duplicate check. Compare these entries manually before importing.\n\n"
+                if self.books is None
+                else ""
+            )
+            + f"Export {len(batch)} ready rows out of {len(self.rows)}? Manual imports are outside the local posting history.",
         ):
             return
         path = filedialog.asksaveasfilename(

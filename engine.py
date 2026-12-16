@@ -358,7 +358,11 @@ def snapshot(company, bank, parsed, port):
     if norm(ledgers.get(bank, "")) not in BANKS:
         raise ValueError("Choose an existing bank ledger in this company.")
     dates = [r["date"] for r in parsed["rows"]]
-    return ledgers, tally.bank_entries(company, bank, min(dates), max(dates), port)
+    try:
+        return ledgers, tally.bank_entries(company, bank, min(dates), max(dates), port)
+    except tally.VoucherReadError as exc:
+        exc.ledgers = ledgers
+        raise
 
 
 def post(

@@ -51,6 +51,7 @@ jobs:
           - Convert INR bank statements into TallyPrime Payment, Receipt and Contra vouchers. Export XML or connect to a local TallyPrime HTTP server.
           - Native desktop app with no web server or AI. Approve missing ledgers in bulk and remember corrections.
           - Cancel a batch or resolve individual pending rows without repeating confirmed sends. Compare movements with Tally and export an activity log.
+          - Bank-scoped duplicate lookup retries incomplete replies, keeps the connection open and identifies unresolved vouchers. Payment and Receipt column names are supported.
           - Handles common spreadsheet layout problems and supports manual column mapping.
           - Each packaged app passed startup and sample-import tests on its target runner.
 

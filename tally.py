@@ -295,55 +295,156 @@ def create_ledger(company, name, group, port):
     send(encode(root), port)
 
 
-def bank_entries(company, bank, start, end, port):
-    root, body, desc = envelope("Export", company)
+class VoucherReadError(ValueError):
+    """A reachable service returned insufficient information for reconciliation."""
+
+
+def voucher_query(company, bank, start, end, full=False):
+    root, _, desc = envelope("Export", company)
     sv = desc.find("STATICVARIABLES")
-    for k, d in [("SVFROMDATE", start), ("SVTODATE", end)]:
-        add(sv, k, datetime.fromisoformat(d).strftime("%d-%b-%Y"), TYPE="Date")
+    for key, d in [("SVFROMDATE", start), ("SVTODATE", end)]:
+        add(sv, key, datetime.fromisoformat(d).strftime("%d-%b-%Y"), TYPE="Date")
     msg = add(add(desc, "TDL"), "TDLMESSAGE")
     col = add(msg, "COLLECTION", NAME="BridgeCollection", ISINITIALIZE="Yes")
-    add(col, "TYPE", "Voucher")
-    add(
-        col,
-        "NATIVEMETHOD",
-        "Date, MasterID, VoucherNumber, Reference, Narration, IsCancelled, IsOptional, AllLedgerEntries.*",
-    )
-    result = request(encode(root), port)
-    if result.find(".//COLLECTION") is None:
-        raise ValueError("Tally did not return a voucher collection. Posting paused.")
+    add(col, "TYPE", "Voucher : Ledger")
+    # Bind the name as data, never interpolate a ledger name into a TDL expression.
+    add(sv, "SVLEDGERNAME", bank)
+    add(col, "CHILDOF", "##SVLedgerName")
+    fields = [
+        "Date",
+        "MasterID",
+        "VoucherNumber",
+        "Reference",
+        "Narration",
+        "IsCancelled",
+        "IsOptional",
+        "VoucherTypeName",
+        "AllLedgerEntries.LedgerName",
+        "AllLedgerEntries.Amount",
+        "LedgerEntries.LedgerName",
+        "LedgerEntries.Amount",
+    ]
+    if full:
+        fields = ["*", "AllLedgerEntries.*", "LedgerEntries.*"]
+    for field in fields:
+        add(col, "NATIVEMETHOD", field)
+    return encode(root)
+
+
+def _field(node, tag):
+    return (node.findtext(tag) or node.get(tag) or "").strip()
+
+
+def _entries(v, bank):
+    # Accounting and invoice views may expose different lists for the same voucher.
+    # Try each projection independently so a blank list cannot hide the populated one.
+    for name in ("ALLLEDGERENTRIES", "LEDGERENTRIES"):
+        entries = []
+        for n in v.findall(name + ".LIST") + v.findall(name):
+            nested = n.findall(name)
+            for entry in nested or [n]:
+                ledger = _field(entry, "LEDGERNAME")
+                amount = _field(entry, "AMOUNT")
+                if (
+                    not ledger
+                    and not amount
+                    and not len(entry)
+                    and not (entry.text or "").strip()
+                ):
+                    continue
+                entries.append((ledger, amount))
+        if not entries or any(not ledger for ledger, _ in entries):
+            continue
+        if any(ledger.casefold() == bank.casefold() for ledger, _ in entries):
+            if all(
+                amount
+                for ledger, amount in entries
+                if ledger.casefold() == bank.casefold()
+            ):
+                return entries
+    raise VoucherReadError("missing bank ledger name or amount")
+
+
+def _read_collection(result, bank, start, end, seen):
+    from decimal import InvalidOperation
+    from statement import money
+
+    if result.tag != "COLLECTION" and result.find(".//COLLECTION") is None:
+        raise VoucherReadError("No voucher collection in the reply.")
     records = []
+    problems = []
     for v in result.iter("VOUCHER"):
         if any(
-            v.findtext(k, "").strip().lower() == "yes"
-            for k in ["ISCANCELLED", "ISOPTIONAL"]
+            _field(v, k).casefold() in ("yes", "true", "1")
+            for k in ("ISCANCELLED", "ISOPTIONAL")
         ):
             continue
-        entries = v.findall("ALLLEDGERENTRIES.LIST") or v.findall("LEDGERENTRIES.LIST")
-        if not entries or any(not n.findtext("LEDGERNAME") for n in entries):
-            raise ValueError(
-                "Incomplete ledger data in Tally response. Cannot verify duplicates."
-            )
-        for i, n in enumerate(entries):
-            if n.findtext("LEDGERNAME").strip().casefold() != bank.casefold():
-                continue
-            dt = (
-                datetime.strptime(v.findtext("DATE", "").strip(), "%Y%m%d")
-                .date()
-                .isoformat()
-            )
+        dt = _field(v, "DATE")
+        number = _field(v, "VOUCHERNUMBER") or _field(v, "MASTERID")
+        try:
+            if len(dt) == 8:
+                dt = datetime.strptime(dt, "%Y%m%d").date().isoformat()
+            else:
+                dt = datetime.fromisoformat(dt).date().isoformat()
             if not start <= dt <= end:
                 continue
-            amount = -Decimal(n.findtext("AMOUNT", "").strip().replace(",", ""))
-            others = [x.findtext("LEDGERNAME") for x in entries if x is not n]
-            records.append(
-                dict(
-                    date=dt,
-                    amount=f"{amount:.2f}",
-                    reference=v.findtext("REFERENCE", ""),
-                    description=v.findtext("NARRATION", ""),
-                    ledger=", ".join(others),
-                    number=v.findtext("VOUCHERNUMBER", "")
-                    or v.findtext("MASTERID", ""),
+            seen.append((_field(v, "MASTERID"), dt))
+            entries = _entries(v, bank)
+            for i, (name, raw) in enumerate(entries):
+                if name.casefold() != bank.casefold():
+                    continue
+                if raw in ("-", "--"):
+                    raise ValueError("blank bank amount")
+                amount = -money(raw)
+                records.append(
+                    dict(
+                        date=dt,
+                        amount=f"{amount:.2f}",
+                        reference=_field(v, "REFERENCE"),
+                        description=_field(v, "NARRATION"),
+                        ledger=", ".join(
+                            n for j, (n, _) in enumerate(entries) if j != i
+                        ),
+                        number=number,
+                    )
                 )
+        except (ValueError, InvalidOperation) as exc:
+            label = _field(v, "VOUCHERTYPENAME") or v.get("VCHTYPE", "Voucher")
+            problems.append(
+                f"{label} #{number or '?'} · {dt or 'date unavailable'} · {exc}"
             )
+    if problems:
+        raise VoucherReadError(
+            f"{len(problems)} incomplete voucher(s). First issue: {problems[0]}"
+        )
     return records
+
+
+def bank_entries(company, bank, start, end, port):
+    """Read only the selected bank. Retry incomplete projections without any writes."""
+    from collections import Counter
+
+    first = []
+    try:
+        result = request(voucher_query(company, bank, start, end), port)
+        return _read_collection(result, bank, start, end, first)
+    except ValueError as exc:
+        if isinstance(exc.__cause__, OSError):
+            raise
+        reason = str(exc)
+    second = []
+    try:
+        result = request(voucher_query(company, bank, start, end, full=True), port)
+        records = _read_collection(result, bank, start, end, second)
+        if Counter(first) - Counter(second):
+            raise VoucherReadError(
+                "The second response omitted vouchers from the first."
+            )
+        return records
+    except ValueError as exc:
+        detail = str(exc)
+        if detail != reason:
+            detail = reason + "\nSecond read: " + detail
+        raise VoucherReadError(
+            f"Duplicate check paused for {bank} ({start} to {end}).\n{detail}"
+        ) from exc
