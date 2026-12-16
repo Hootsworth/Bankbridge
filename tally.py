@@ -4,7 +4,7 @@ from http.client import HTTPConnection
 from decimal import Decimal
 import os, re
 from pathlib import Path
-from datetime import datetime
+from statement import day, display_date
 from xml.etree.ElementTree import ParseError
 
 
@@ -303,7 +303,7 @@ def voucher_query(company, bank, start, end, full=False):
     root, _, desc = envelope("Export", company)
     sv = desc.find("STATICVARIABLES")
     for key, d in [("SVFROMDATE", start), ("SVTODATE", end)]:
-        add(sv, key, datetime.fromisoformat(d).strftime("%d-%b-%Y"), TYPE="Date")
+        add(sv, key, display_date(d).replace(" ", "-"), TYPE="Date")
     msg = add(add(desc, "TDL"), "TDLMESSAGE")
     col = add(msg, "COLLECTION", NAME="BridgeCollection", ISINITIALIZE="Yes")
     add(col, "TYPE", "Voucher : Ledger")
@@ -382,10 +382,7 @@ def _read_collection(result, bank, start, end, seen):
         dt = _field(v, "DATE")
         number = _field(v, "VOUCHERNUMBER") or _field(v, "MASTERID")
         try:
-            if len(dt) == 8:
-                dt = datetime.strptime(dt, "%Y%m%d").date().isoformat()
-            else:
-                dt = datetime.fromisoformat(dt).date().isoformat()
+            dt = day(dt)
             if not start <= dt <= end:
                 continue
             seen.append((_field(v, "MASTERID"), dt))

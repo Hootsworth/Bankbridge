@@ -6,6 +6,7 @@ from tkinter import filedialog, messagebox, simpledialog
 from widgets import *
 import tally, engine as e
 from engine import DB
+from statement import display_date
 
 SAMPLE = Path(__file__).with_name("static") / "sample.xlsx"
 GUIDE = """Open your company in TallyPrime. On the same PC, go to F1 (Help) → Settings → Connectivity → Client/Server Configuration.
@@ -176,7 +177,7 @@ class Desktop:
         self.tree = table(
             self.area,
             [
-                ("Date", 98),
+                ("Date", 110),
                 ("Narration", 210),
                 ("Payment", 104),
                 ("Receipt", 104),
@@ -612,7 +613,7 @@ class Desktop:
                 "end",
                 iid=str(i),
                 values=(
-                    r["date"],
+                    display_date(r["date"]),
                     r["description"],
                     rupees(-value) if value < 0 else "",
                     rupees(value) if value > 0 else "",
@@ -1162,7 +1163,7 @@ class Desktop:
     def mapping(self):
         if not self.path:
             return self.say("Select a file with Open statement first.")
-        d = dialog(self.root, "Map columns", 630, 510)
+        d = dialog(self.root, "Map columns", 630, 560)
         p = panel(d)
         label(p, "Map spreadsheet columns", 21, bold=True).pack(fill="x")
         label(
@@ -1194,6 +1195,12 @@ class Desktop:
             fields[key] = ttk.Entry(form, width=9)
             fields[key].grid(row=i // 2, column=i % 2 * 2 + 1, padx=8)
         fields["header"].insert(0, "1")
+        month_first = tk.BooleanVar()
+        check(
+            p,
+            "Month-first numeric dates (MM/DD/YYYY). Leave off for Indian dates.",
+            month_first,
+        ).pack(fill="x")
         signed = tk.BooleanVar()
         check(
             p, "Positive amounts are receipts and negative amounts are payments", signed
@@ -1202,6 +1209,7 @@ class Desktop:
         def apply():
             mapping = {k: v.get().strip() for k, v in fields.items()}
             mapping["signed"] = signed.get()
+            mapping["month_first"] = month_first.get()
             d.destroy()
             self.load(self.path, mapping)
 

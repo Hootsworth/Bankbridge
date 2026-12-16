@@ -100,27 +100,74 @@ def money(x):
     return -n if neg else n
 
 
-def day(x, epoch=None):
-    if epoch and isinstance(x, (int, float)) and 20000 <= x < 80000:
-        x = from_excel(x, epoch)
+MONTHS = "January February March April May June July August September October November December".split()
+MONTH_INDEX = {
+    label.casefold(): i
+    for i, name in enumerate(MONTHS, 1)
+    for label in (name, name[:3])
+}
+MONTH_INDEX["sept"] = 9
+
+
+def display_date(iso):
+    dt = date.fromisoformat(iso)
+    return f"{dt.day:02} {MONTHS[dt.month-1][:3]} {dt.year:04}"
+
+
+def day(x, epoch=None, month_first=False):
+    """Normalise calendar dates without applying time zones or guessing US date order."""
     if isinstance(x, date):
-        return x.strftime("%Y-%m-%d")
-    s = re.split(r"[ T]\d{1,2}:", clean(x))[0]
-    s = re.sub(r"[/ .]+", "-", s)
-    for f in (
-        "%d-%m-%Y",
-        "%d-%m-%y",
-        "%d-%b-%Y",
-        "%d-%b-%y",
-        "%Y-%m-%d",
-        "%d-%B-%Y",
-        "%Y%m%d",
+        return x.isoformat()[:10]
+    s = unicodedata.normalize("NFKC", clean(x)).lstrip("'").strip()
+    if (
+        epoch
+        and re.fullmatch(r"[0-9]{5}(?:\.[0-9]+)?", s)
+        and 20000 <= float(s) < 80000
     ):
-        try:
-            return datetime.strptime(s, f).date().isoformat()
-        except ValueError:
-            pass
-    raise ValueError("Check transaction date")
+        return from_excel(float(s), epoch).date().isoformat()
+    if isinstance(x, float) and x.is_integer():
+        s = str(int(x))
+    s = re.sub(
+        r"(?i)(?:[T\s]+)(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:\s*(?:AM|PM))?(?:\s*(?:IST|UTC|Z|[+-]\d{2}:?\d{2}))?$",
+        "",
+        s,
+    )
+    s = re.sub(r"(?i)(?<=\d)(?:st|nd|rd|th)\b", "", s)
+    s = re.sub(r"[–—‑−]", "-", s)
+    s = re.sub(r"(?<=[0-9])(?=[a-zA-Z])|(?<=[a-zA-Z])(?=[0-9])", " ", s)
+    parts = re.split(r"[\s./,\-]+", s)
+    if len(parts) == 1 and re.fullmatch(r"[0-9]{8}", s):
+        if 1900 <= int(s[:4]) <= 2199 and 1 <= int(s[4:6]) <= 12:
+            parts = [s[:4], s[4:6], s[6:]]
+        else:
+            parts = [s[:2], s[2:4], s[4:]]
+    if len(parts) == 3:
+        a, b, c = parts
+        if len(a) == 4 and a.isdecimal():
+            y, m, d = a, b, c
+        elif a.casefold() in MONTH_INDEX or (
+            month_first and a.isdecimal() and b.isdecimal()
+        ):
+            m, d, y = a, b, c
+        else:
+            d, m, y = a, b, c
+        if m.casefold() in MONTH_INDEX:
+            m = str(MONTH_INDEX[m.casefold()])
+        if (
+            re.fullmatch(r"\d{1,2}", d)
+            and re.fullmatch(r"\d{1,2}", m)
+            and re.fullmatch(r"\d{2}|\d{4}", y)
+        ):
+            year = int(y)
+            if len(y) == 2:
+                year += 2000 if year < 69 else 1900
+            try:
+                return date(year, int(m), int(d)).isoformat()
+            except ValueError:
+                pass
+    raise ValueError(
+        f"Check date {clean(x)[:36]!r}. Use DD/MM/YYYY or choose month-first in Map columns."
+    )
 
 
 def parse(data, mapping=None):
@@ -273,7 +320,7 @@ def parse(data, mapping=None):
                         result[-1]["description"] += " " + desc
                         last_row = i
                         continue
-                dt = day(get("date"), epoch)
+                dt = day(get("date"), epoch, mapping.get("month_first", False))
                 if not desc:
                     raise ValueError("Missing narration")
                 if "out" in cols and "in" in cols:
