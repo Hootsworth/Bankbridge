@@ -331,13 +331,26 @@ def voucher_query(company, bank, start, end, full=False):
     return encode(root)
 
 
+def daybook_query(company, start, end):
+    """Independent report export when the ledger collection is missing voucher dates."""
+    root, _, desc = envelope("Export", company)
+    root.find("HEADER/TYPE").text = "Data"
+    root.find("HEADER/ID").text = "DayBook"
+    sv = desc.find("STATICVARIABLES")
+    for key, d in [("SVFROMDATE", start), ("SVTODATE", end)]:
+        add(sv, key, display_date(d).replace(" ", "-"), TYPE="Date")
+    return encode(root)
+
+
 def _field(node, tag):
     return (node.findtext(tag) or node.get(tag) or "").strip()
 
 
-def _entries(v, bank):
+def _entries(v, bank, all_banks=False):
     # Accounting and invoice views may expose different lists for the same voucher.
     # Try each projection independently so a blank list cannot hide the populated one.
+    unrelated = False
+    incomplete = False
     for name in ("ALLLEDGERENTRIES", "LEDGERENTRIES"):
         entries = []
         for n in v.findall(name + ".LIST") + v.findall(name):
@@ -353,7 +366,10 @@ def _entries(v, bank):
                 ):
                     continue
                 entries.append((ledger, amount))
-        if not entries or any(not ledger for ledger, _ in entries):
+        if not entries:
+            continue
+        if any(not ledger for ledger, _ in entries):
+            incomplete = True
             continue
         if any(ledger.casefold() == bank.casefold() for ledger, _ in entries):
             if all(
@@ -362,31 +378,74 @@ def _entries(v, bank):
                 if ledger.casefold() == bank.casefold()
             ):
                 return entries
+            incomplete = True
+        else:
+            unrelated = True
+    if all_banks and unrelated and not incomplete:
+        return []
     raise VoucherReadError("missing bank ledger name or amount")
 
 
-def _read_collection(result, bank, start, end, seen):
+def _read_collection(result, bank, start, end, seen, daybook=False):
     from decimal import InvalidOperation
     from statement import money
 
-    if result.tag != "COLLECTION" and result.find(".//COLLECTION") is None:
-        raise VoucherReadError("No voucher collection in the reply.")
+    if daybook:
+        if result.tag != "ENVELOPE" or result.find(".//COLLECTION") is not None:
+            raise VoucherReadError("Unexpected Day Book reply.")
+        vouchers = result.findall(".//TALLYMESSAGE/VOUCHER") + result.findall(
+            "./VOUCHER"
+        )
+        if not vouchers:
+            raise VoucherReadError("Day Book returned no verifiable voucher data.")
+    else:
+        collections = list(result.iter("COLLECTION"))
+        if not collections:
+            raise VoucherReadError("No voucher collection in the reply.")
+        vouchers = []
+        for col in collections:
+            vouchers.extend(col.findall("VOUCHER"))
+            vouchers.extend(col.findall("TALLYMESSAGE/VOUCHER"))
+            vouchers.extend(col.findall("VOUCHER.LIST/VOUCHER"))
+            if len(col) and not any(
+                n.tag in ("VOUCHER", "TALLYMESSAGE", "VOUCHER.LIST") for n in col
+            ):
+                raise VoucherReadError("Unknown voucher collection layout.")
+        if not vouchers and any(len(col) for col in collections):
+            raise VoucherReadError("No readable voucher objects in the collection.")
     records = []
     problems = []
-    for v in result.iter("VOUCHER"):
+    undated = []
+    for v in vouchers:
         if any(
             _field(v, k).casefold() in ("yes", "true", "1")
             for k in ("ISCANCELLED", "ISOPTIONAL")
         ):
             continue
-        dt = _field(v, "DATE")
+        dt = _field(v, "DATE") or _field(v, "VOUCHERDATE")
+        # A container is not a transaction. Do not search arbitrary nested nodes for dates.
+        if (
+            not dt
+            and v.find("VOUCHER") is not None
+            and all(n.tag == "VOUCHER" for n in v)
+        ):
+            vouchers.extend(v.findall("VOUCHER"))
+            continue
         number = _field(v, "VOUCHERNUMBER") or _field(v, "MASTERID")
         try:
+            if not dt:
+                undated.append(_field(v, "MASTERID"))
+                raise VoucherReadError(
+                    "Tally supplied no voucher date. This is a read of existing entries, not an error in the Excel date."
+                )
             dt = day(dt)
             if not start <= dt <= end:
                 continue
-            seen.append((_field(v, "MASTERID"), dt))
-            entries = _entries(v, bank)
+            if not daybook:
+                seen.append((_field(v, "MASTERID"), dt))
+            entries = _entries(v, bank, daybook)
+            if daybook and entries:
+                seen.append((_field(v, "MASTERID"), dt))
             for i, (name, raw) in enumerate(entries):
                 if name.casefold() != bank.casefold():
                     continue
@@ -407,19 +466,36 @@ def _read_collection(result, bank, start, end, seen):
                 )
         except (ValueError, InvalidOperation) as exc:
             label = _field(v, "VOUCHERTYPENAME") or v.get("VCHTYPE", "Voucher")
-            problems.append(
-                f"{label} #{number or '?'} · {dt or 'date unavailable'} · {exc}"
+            context = " · ".join(
+                s for s in (label + (" #" + number if number else ""), dt) if s
             )
+            problems.append(f"{context} · {exc}")
     if problems:
-        raise VoucherReadError(
+        error = VoucherReadError(
             f"{len(problems)} incomplete voucher(s). First issue: {problems[0]}"
         )
+        error.undated = undated
+        raise error
     return records
 
 
 def bank_entries(company, bank, start, end, port):
     """Read only the selected bank. Retry incomplete projections without any writes."""
     from collections import Counter
+
+    def covers(known, unknown, actual):
+        # Every previously seen object must be represented, even without a date.
+        remaining = Counter(actual)
+        for pair in known:
+            if not remaining[pair]:
+                return False
+            remaining[pair] -= 1
+        ids = Counter()
+        for (mid, _), n in remaining.items():
+            ids[mid] += n
+        return len(unknown) <= sum(ids.values()) and not (
+            Counter(mid for mid in unknown if mid) - ids
+        )
 
     first = []
     try:
@@ -429,18 +505,40 @@ def bank_entries(company, bank, start, end, port):
         if isinstance(exc.__cause__, OSError):
             raise
         reason = str(exc)
+        unknown = getattr(exc, "undated", [])
     second = []
     try:
         result = request(voucher_query(company, bank, start, end, full=True), port)
         records = _read_collection(result, bank, start, end, second)
-        if Counter(first) - Counter(second):
+        if not covers(first, unknown, second):
             raise VoucherReadError(
                 "The second response omitted vouchers from the first."
             )
         return records
     except ValueError as exc:
         detail = str(exc)
-        if detail != reason:
+        missing = getattr(exc, "undated", [])
+        if missing or unknown:
+            # A missing DATE cannot be filled from a statement or assumed from the period.
+            # Fall back only to an independently parsed Day Book with complete bank entries.
+            try:
+                verified = []
+                result = request(daybook_query(company, start, end), port)
+                records = _read_collection(
+                    result, bank, start, end, verified, daybook=True
+                )
+                if (
+                    not records
+                    or not covers(first, unknown, verified)
+                    or not covers(second, missing, verified)
+                ):
+                    raise VoucherReadError(
+                        "Day Book did not confirm the selected bank entries."
+                    )
+                return records
+            except ValueError as extra:
+                detail += "\nDay Book: " + str(extra)
+        if detail != reason and not detail.startswith(reason):
             detail = reason + "\nSecond read: " + detail
         raise VoucherReadError(
             f"Duplicate check paused for {bank} ({start} to {end}).\n{detail}"

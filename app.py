@@ -91,7 +91,7 @@ class Desktop:
         nav("Tally import log", self.tally_log)
         nav("Map columns", self.mapping)
         nav("Open example", lambda: self.load(SAMPLE))
-        label(side, "Desktop   /   1.3.1", 12, "#A9BED1").pack(
+        label(side, "Desktop   /   1.3.2", 12, "#A9BED1").pack(
             side="bottom", padx=20, pady=22, anchor="w"
         )
         self.badge = label(side, "Checking Tally…", 13, "#9ADCC7", True, cursor="hand2")
@@ -386,6 +386,11 @@ class Desktop:
                 x
                 for x in [
                     self.path.name,
+                    (
+                        ("Header row " + str(next(iter(data["headers"].values()))))
+                        if len(data.get("headers", {})) == 1
+                        else ""
+                    ),
                     data["holder"],
                     (
                         ("Account ending " + data["account"][-4:])

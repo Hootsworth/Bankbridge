@@ -25,10 +25,11 @@ def key(x):
 aliases = {
     "date": "date|transactiondate|txndate|trandate|transdate|postingdate|transactiondatetime|txndatetime|txndt|transactiondt|bookdate|transactiondateandtime|txndateandtime|transactiondt|tranposteddate|trandt|transactionposteddate",
     "value": "valuedate|valuedt",
-    "description": "description|transactiondescription|narration|particulars|remarks|transactionremarks|txndescription|transactionparticulars|details|transactiondetails|txndetails|transactionnarration|narrative|transaction|transactionnarrative|narrationdetails|transactionparticular|transactiondetailsremarks|txnnarration|descriptionremarks|transactionremark|particular",
+    "description": "remarksnarration|narrationremarks|description|transactiondescription|narration|particulars|remarks|transactionremarks|txndescription|transactionparticulars|details|transactiondetails|txndetails|transactionnarration|narrative|transaction|transactionnarrative|narrationdetails|transactionparticular|transactiondetailsremarks|txnnarration|descriptionremarks|transactionremark|particular",
     "ledger": "counterledger|counterpartyledger|partyledger|tallyledger|ledgername|ledger|oppositeledger",
-    "ref": "reference|referenceno|refno|chqrefno|chequeno|chqno|chequereferenceno|refnochequeno|chequerefno|chqrefnumber|utr|utrno|transactionid|chequenorefno|instrumentno|chequenumber|chqref|chqnorefno|refnumber|chequenoreferenceno|referencenumber|refchequeno|chequeinstrumentno",
-    "out": "payment|payments|paymentamount|withdrawals|withdrawal|withdrawalamt|withdrawalamount|debit|debited|debitamount|debitamt|dr|amountdr|dramount|withdrawaldr|withdrawalsdr|debitdr|paidout|debitwithdrawals|debitwithdrawal|debitamtinrs|withdrawalamountdr|debitamountdr|withdrawalamtdr|withdrawalamtinrs|withdrawalamountinrs|debitinrs|debits|withdrawalamountinr",
+    "txid": "tranid|txnid|transid",
+    "ref": "chequenorefnumber|chequenoreferencenumber|chequenorefnumberoftenblank|chqnorefnumber|reference|referenceno|refno|chqrefno|chequeno|chqno|chequereferenceno|refnochequeno|chequerefno|chqrefnumber|utr|utrno|transactionid|chequenorefno|instrumentno|chequenumber|chqref|chqnorefno|refnumber|chequenoreferenceno|referencenumber|refchequeno|chequeinstrumentno",
+    "out": "widthdrawalamt|widthdrawalamount|widthdrawal|withdrawlamt|withdrawlamount|withdrawalamtinr|payment|payments|paymentamount|withdrawals|withdrawal|withdrawalamt|withdrawalamount|debit|debited|debitamount|debitamt|dr|amountdr|dramount|withdrawaldr|withdrawalsdr|debitdr|paidout|debitwithdrawals|debitwithdrawal|debitamtinrs|withdrawalamountdr|debitamountdr|withdrawalamtdr|withdrawalamtinrs|withdrawalamountinrs|debitinrs|debits|withdrawalamountinr",
     "in": "receipt|receipts|reciept|reciepts|receiptamount|deposits|deposit|depositamt|depositamount|credit|credited|creditamount|creditamt|cr|amountcr|cramount|depositcr|depositscr|creditcr|paidin|creditdeposits|creditdeposit|creditamtinrs|depositamountcr|creditamountcr|depositamtcr|depositamountinrs|depositamtinrs|creditinrs|credits",
     "amount": "amount|transactionamount|txnamount|amt|transactionamt",
     "side": "drcr|crdr|debitcredit|creditdebit|type|transactiontype|txntype|drcrindicator|dc|cd|drcrindicator",
@@ -192,6 +193,7 @@ def parse(data, mapping=None):
     issues = []
     accounts = set()
     holders = set()
+    headers = {}
     count = 0
     for name, rows, epoch in sheets(data):
         previous = ()
@@ -211,6 +213,7 @@ def parse(data, mapping=None):
             nonempty = True
             if mapping and i == int(mapping["header"]):
                 cols = mapped
+                headers[name] = i
                 continue
             if re.fullmatch(
                 r"(?i)(?:page\s*\d+\s*(?:(?:of|/)\s*\d+)?|[-_=* ]{4,})", line
@@ -264,6 +267,7 @@ def parse(data, mapping=None):
                     header = columns(row)
                 if header:
                     cols = header
+                    headers.setdefault(name, i)
                     last_row = 0
                     continue
             if not cols:
@@ -379,7 +383,7 @@ def parse(data, mapping=None):
                         date=dt,
                         description=desc,
                         supplied=clean(get("ledger")),
-                        reference=clean(get("ref")),
+                        reference=clean(get("txid")) or clean(get("ref")),
                         balance=clean(get("balance")),
                         amount=f"{amt:.2f}",
                     )
@@ -389,15 +393,21 @@ def parse(data, mapping=None):
                     issues.append(f"{name} · row {i} — {e}")
         issues.extend(check_balances(result[start:]))
         if nonempty and len(result) == start:
-            issues.append(
-                f"{name} — no recognised transactions. Check column headings."
-            )
+            if name in headers:
+                issues.append(
+                    f"{name} — header found on row {headers[name]}, but no valid transactions below it. Check the row errors and column mapping."
+                )
+            else:
+                issues.append(
+                    f"{name} — no matching header found. Choose Map columns and enter the row containing the headings, not the first transaction."
+                )
     if len(accounts) > 1 or len(holders) > 1:
         raise ValueError("Separate the accounts into individual files")
     if not result and not issues:
         raise ValueError("Empty statement")
     return dict(
         rows=result,
+        headers=headers,
         issues=issues,
         account=next(iter(accounts), ""),
         holder=next(iter(holders), ""),

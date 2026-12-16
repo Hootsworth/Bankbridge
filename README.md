@@ -1,4 +1,4 @@
-# Bankbridge Desktop 1.3.1
+# Bankbridge Desktop 1.3.2
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 
@@ -50,3 +50,9 @@ The statement table and the Tally voucher response are separate sources. Bankbri
 Spreadsheet headers may include Payment and Receipt (also Reciept). Ledger provides a suggested counter-ledger. Voucher and Status are display fields and cannot establish that a transaction is posted.
 
 Dates default to Indian day-first order. For example, 01/04/2025 displays as 01 Apr 2025 and is sent as 20250401. Excel dates, ISO timestamps, English month names, dotted dates and day-first compact dates are supported. For US numeric statements select month-first under Map columns and specify the column letters. Check ambiguous dates in the preview before posting.
+
+### Late statement headers and missing Tally dates in 1.3.2
+
+Bankbridge looks for the headings throughout the sheet and displays the detected header row. It recognises Remarks (Narration), Widthdrawal Amt and Withdrawal Amt. When Transaction Date, Value Date and Posted Date are present, it uses Transaction Date. It prefers Tran.ID and falls back to Cheque No / Ref Number when blank. If you previously mapped a different reference column, use the same manual mapping when checking old pending rows to retain the same transaction fingerprint.
+
+The dates in the duplicate-check message are the requested statement range. A missing voucher date in Tally’s response is a different field. A voucher number is optional for this lookup. Bankbridge checks the returned collection and can request a read-only [Day Book XML report](https://help.tallysolutions.com/sample-xml/) over the same dates when a voucher date is missing. This can include other ledger entries within the same company and period. Only entries for the selected bank are used. If coverage is uncertain, live posting remains paused.
