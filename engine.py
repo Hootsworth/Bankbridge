@@ -273,8 +273,13 @@ def review(
     local = journal.history()
     index = defaultdict(list)
     refs = defaultdict(list)
+    markers = defaultdict(list)
     for j, v in enumerate(books or []):
         index[v["date"], v["amount"]].append(j)
+        for marker in re.findall(
+            r"bb-([0-9a-f]{8}-[0-9a-f]{3})", norm(v["description"])
+        ):
+            markers[marker].append(j)
         if len(norm(v["reference"])) >= 5:
             refs[norm(v["reference"])].append(j)
     taken = set()
@@ -290,6 +295,7 @@ def review(
         candidates = set(index[r["date"], r["amount"]]) | set(
             refs[norm(r["reference"])]
         )
+        candidates.update(markers[rid[:12]])
         exact = []
         for j in candidates:
             v = books[j]
@@ -312,7 +318,9 @@ def review(
             taken.add(exact[0])
         possible = [books[j] for j in sorted(candidates)]
         verified = bool(
-            possible and (distinct or {}).get(rid) == decision_key(possible)
+            possible
+            and not markers[rid[:12]]
+            and (distinct or {}).get(rid) == decision_key(possible)
         )
         status = "Ready"
         if local.get(rid) == "pending":
@@ -335,6 +343,7 @@ def review(
             status=status,
             group=group,
             match=match,
+            marker=bool(markers[rid[:12]]),
             possible=possible,
             distinct=verified,
         )
@@ -402,13 +411,53 @@ def post(
             detail = f"Row {r['row']} · {r['date']} · {r['amount']} · {r['ledger']}"
             log("Sending", detail, r["id"], "pending")
             try:
-                tally.send(payload, port)
-            except Exception as e:
-                log("Unconfirmed", str(e), r["id"])
+                confirmation = tally.send(payload, port)
+            except Exception as exc:
+                # A timeout, malformed reply or zero count must never trigger a second write.
+                ref = "BB-" + r["id"][:12]
+                verified = False
+                try:
+                    day = tally.bank_entries(company, bank, r["date"], r["date"], port)
+                    hits = [v for v in day if ref.casefold() in norm(v["description"])]
+                    verified = (
+                        len(hits) == 1
+                        and hits[0]["amount"] == r["amount"]
+                        and hits[0]["date"] == r["date"]
+                        and norm(hits[0]["ledger"]) == norm(r["ledger"])
+                    )
+                    info = (
+                        "Matching voucher found in Tally."
+                        if verified
+                        else (
+                            "Reference found with differing details."
+                            if hits
+                            else "No matching reference returned. Verify the entry before retrying."
+                        )
+                    )
+                except Exception as check:
+                    info = "Read-back failed: " + str(check)
+                if verified:
+                    log(
+                        "Verified in Tally",
+                        detail + " / " + str(exc),
+                        r["id"],
+                        "posted",
+                    )
+                    sent += 1
+                    raise ValueError(
+                        f"{sent} confirmed. Row {r['row']} ({ref}) was found in Tally. Do not retry this entry. Review the reply before resuming.\n{exc}"
+                    ) from exc
+                log("Unconfirmed", str(exc) + " / " + info, r["id"])
                 raise ValueError(
-                    f"{sent} posted. Row {r['row']} is unconfirmed. Use Resolve pending to check it before retrying.\n{e}"
-                ) from e
-            log("Posted", detail, r["id"], "posted")
+                    f"{sent} confirmed. Row {r['row']} ({ref}) is unconfirmed.\n{r['kind']} · {r['date']} · {r['amount']} · {bank} / {r['ledger']}\n{exc}\n{info}\nUse Resolve pending, or post the other ready rows."
+                ) from exc
+            log(
+                "Posted",
+                detail
+                + (" / " + confirmation if isinstance(confirmation, str) else ""),
+                r["id"],
+                "posted",
+            )
             sent += 1
             progress(sent, len(queue))
         result = f"{sent} of {len(queue)} posted"
@@ -422,7 +471,7 @@ def post(
 def resolve(journal, company, bank, r, present):
     if r["status"] != "Pending":
         raise ValueError("Select an unconfirmed row.")
-    if not present and r["match"]:
+    if not present and (r["match"] or r.get("marker")):
         raise ValueError(
             "A matching voucher exists. Check it in Tally before retrying."
         )

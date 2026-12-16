@@ -96,6 +96,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(self.sent), 3)
 
     def test_response_lost(self):
+        mock = patch("tally.bank_entries", return_value=[])
+        mock.start()
+        self.addCleanup(mock.stop)
         with patch("tally.send", side_effect=TimeoutError()):
             with self.assertRaisesRegex(ValueError, "unconfirmed"):
                 self.post()

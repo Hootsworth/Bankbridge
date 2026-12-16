@@ -87,6 +87,7 @@ class Desktop:
         nav("Activity log", self.activity)
         frame(side, "#32485C", height=1).pack(fill="x", padx=20, pady=19)
         nav("Connection", self.setup)
+        nav("Tally import log", self.tally_log)
         nav("Map columns", self.mapping)
         nav("Open example", lambda: self.load(SAMPLE))
         label(side, "Desktop   /   1.3.0", 12, "#A9BED1").pack(
@@ -1012,19 +1013,37 @@ class Desktop:
         )
         txt.pack(fill="both", expand=True)
         info = (
-            "Matching voucher found"
-            if r["match"]
+            "Reference found but details differ. Review in Tally."
+            if r.get("marker") and not r["match"]
             else (
-                "Compare the Tally entries below"
-                if r["possible"]
+                "Matching voucher found"
+                if r["match"]
                 else (
-                    "No candidate in the last check"
-                    if self.books is not None
-                    else "Tally has not been checked"
+                    "Compare the Tally entries below"
+                    if r["possible"]
+                    else (
+                        "No candidate in the last check"
+                        if self.books is not None
+                        else "Tally has not been checked"
+                    )
                 )
             )
         )
-        txt.insert("end", info + "\n\n" + self.compare(r))
+        previous = next(
+            (
+                entry[-1]
+                for entry in self.j.events()
+                if entry[4] == "BB-" + r["id"][:12] and entry[5] == "Unconfirmed"
+            ),
+            "",
+        )
+        txt.insert(
+            "end",
+            info
+            + "\n\n"
+            + self.compare(r)
+            + ("\nLast reply\n" + previous if previous else ""),
+        )
         txt.config(state="disabled")
 
         def resolve(present):
@@ -1053,7 +1072,7 @@ class Desktop:
         button(foot, "Already posted", lambda: resolve(True)).pack(side="left")
         retry = button(foot, "Clear for retry", lambda: resolve(False), True)
         retry.pack(side="right")
-        if r["match"]:
+        if r["match"] or r.get("marker"):
             retry.config(state="disabled")
 
     def reconcile(self):
@@ -1089,6 +1108,23 @@ class Desktop:
             "Bank reconciliation",
             text,
             lambda: self.save_text("reconciliation.txt", text),
+        )
+
+    def tally_log(self):
+        text = tally.import_log()
+        if not text:
+            path = filedialog.askopenfilename(
+                title="Select Tally.imp in the TallyPrime installation folder",
+                filetypes=[("Tally import log", "*.imp"), ("All files", "*")],
+            )
+            if not path:
+                return
+            text = tally.import_log(path)
+        report(
+            self.root,
+            "Tally import log",
+            "Recent local log lines can include other companies or earlier imports. Match the time and voucher before acting.\n\n"
+            + (text or "This file is empty."),
         )
 
     def activity(self):
@@ -1212,7 +1248,10 @@ class Desktop:
         def fail(err):
             self.books = None
             self.rebuild()
+            self.pause.set(True)
             messagebox.showwarning("Run stopped", str(err))
+            if any(r["status"] == "Pending" for r in self.rows):
+                self.pending()
 
         self.worker(
             lambda: e.post(

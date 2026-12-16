@@ -59,10 +59,19 @@ def request(data, port=None, timeout=20):
             )
         if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
             raw = re.sub(r"<\?xml[^>]*\?>", "", raw.decode("utf-16")).encode()
-        root = fromstring(re.sub(rb"&#0*4;", b"", raw))
-        error = root.findtext(".//LINEERROR")
-        if error or root.findtext(".//STATUS") == "0":
-            raise ValueError(error or "Tally rejected request")
+        try:
+            root = fromstring(re.sub(rb"&#0*4;", b"", raw))
+        except ParseError as exc:
+            raise ValueError(
+                f"Tally returned HTTP 200 but no readable XML ({len(raw)} bytes). Check the selected port."
+            ) from exc
+        for n in root.iter():
+            n.tag = n.tag.rsplit("}", 1)[-1].upper()
+        if b"<IMPORTDATA>" not in data and (
+            root.findtext(".//LINEERROR")
+            or root.findtext(".//STATUS", "").strip() == "0"
+        ):
+            raise ValueError(reply_details(root))
         return root
     except OSError as e:
         raise ValueError(
@@ -110,6 +119,7 @@ def vouchers(company, bank, rows):
             REMOTEID=row["id"],
         )
         add(v, "DATE", row["date"].replace("-", ""))
+        add(v, "EFFECTIVEDATE", row["date"].replace("-", ""))
         add(v, "VOUCHERTYPENAME", kind)
         add(v, "PERSISTEDVIEW", "Accounting Voucher View")
         add(v, "ISINVOICE", "No")
@@ -127,20 +137,114 @@ def vouchers(company, bank, rows):
     return encode(root)
 
 
-def send(data, port=None):
-    result = request(data, port)
-    if result.findtext(".//CREATED") != "1" or any(
-        int(result.findtext(".//" + tag, "0"))
-        for tag in [
-            "ERRORS",
-            "EXCEPTIONS",
-            "IGNORED",
-            "ALTERED",
-            "CANCELLED",
-            "DELETED",
-        ]
+COUNTERS = (
+    "CREATED",
+    "ERRORS",
+    "EXCEPTIONS",
+    "IGNORED",
+    "ALTERED",
+    "COMBINED",
+    "CANCELLED",
+    "DELETED",
+)
+
+
+class ImportIssue(ValueError):
+    """A reply that did not establish exactly one clean creation."""
+
+
+def reply_details(result):
+    details = []
+    for node in result.iter():
+        if node.tag in (
+            "ERROR",
+            "LINEERROR",
+            "MESSAGE",
+            "ERRORMSG",
+            "EXCEPTION",
+            "ERRORMESSAGE",
+            "DESC",
+            "DATA",
+            "RESPONSE",
+            "REASON",
+            "RESULT",
+        ) and not len(node):
+            t = (node.text or "").strip()
+            if t and t not in details:
+                details.append(t[:500])
+    counts = []
+    for tag in ("STATUS",) + COUNTERS + ("LASTVCHID", "VCHNUMBER"):
+        values = [(node.text or "").strip() for node in result.iter(tag)]
+        if values:
+            counts.append(tag + "=" + ",".join(values)[:65])
+    return (
+        ("\n".join(details[:4]) or "Tally returned no error text.")
+        + "\n"
+        + ("   ".join(counts) or "No import counts. Reply type: " + result.tag)
+    )
+
+
+def receipt(result):
+    counts = {}
+    bad = False
+    for k in COUNTERS:
+        values = [(n.text or "").strip() for n in result.iter(k)]
+        if len(values) > 1 or any(not re.fullmatch(r"[0-9]+", v) for v in values):
+            bad = True
+        elif values:
+            counts[k] = int(values[0])
+    failure = any(
+        (el.text or "").strip()
+        for k in ("LINEERROR", "ERROR", "ERRORMSG", "ERRORMESSAGE", "EXCEPTION")
+        for el in result.iter(k)
+    )
+    if (
+        bad
+        or failure
+        or any((el.text or "").strip() == "0" for el in result.iter("STATUS"))
+        or counts.get("CREATED") != 1
+        or any(counts.get(k, 0) for k in COUNTERS[1:])
     ):
-        raise ValueError("Expected one created record. Check the Tally import log.")
+        if counts.get("EXCEPTIONS"):
+            reason = "Tally reported an exception. Check the voucher before resending."
+        elif counts.get("IGNORED"):
+            reason = "Tally ignored this entry. Check for an existing voucher or duplicate reference."
+        elif counts.get("ALTERED") or counts.get("COMBINED"):
+            reason = "Tally reported a change to an existing record. Do not resend it."
+        elif counts.get("ERRORS"):
+            reason = "Tally reported an import error."
+        else:
+            reason = "Tally did not confirm a single creation."
+        raise ImportIssue(reason + "\n" + reply_details(result))
+    return reply_details(result)
+
+
+def send(data, port=None):
+    return receipt(request(data, port))
+
+
+def import_log(path=None):
+    if not path:
+        for key in ("ProgramFiles", "ProgramFiles(x86)"):
+            if not os.getenv(key):
+                continue
+            candidate = Path(os.environ[key]) / "TallyPrime" / "tally.imp"
+            if candidate.is_file():
+                path = candidate
+                break
+    if not path:
+        return ""
+    with Path(path).open("rb") as f:
+        bom = f.read(2)
+        size = f.seek(0, 2)
+        f.seek(max(0, (size - 16000) // 2 * 2))
+        data = f.read(16000)
+    enc = (
+        "utf-16-le"
+        if bom == b"\xff\xfe"
+        else "utf-16-be" if bom == b"\xfe\xff" else "utf-8-sig"
+    )
+    return data.decode(enc, errors="replace").strip()
 
 
 def detect(saved=None):

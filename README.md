@@ -36,3 +36,9 @@ If a previous run stopped on a pending row, reopen that file with the same compa
 ## Run from source
 
 Install Python 3.11 or 3.12 with Tk 8.6 or later. Use start.bat on Windows or start.command on macOS. On Linux install the matching python3-tk package, then use a virtual environment, install requirements.txt and run python app.py. For tests install xlwt==1.3.0 and run python -m unittest -v. The GitHub Actions build also tests the packaged application with a disposable pending row and the bundled sample. See .github/workflows/build.yml for native packaging.
+
+### When the first row fails
+
+The former browser client returned HTTP 400 for all import errors. It also compared the CREATED value literally, so a padded count could look like failure. A 400 from /api/post does not establish that the voucher was rejected. Check the prior BB- reference before any retry.
+
+The desktop importer normalises Tally response counters, surfaces error text and records the outcome in Activity log. After an ambiguous reply it queries the bank ledger for the same day. An exact match by reference marker, amount, ledger and date stops the run and records the entry as present. Other uncertain results stay pending. Use Tally import log to inspect recent Tally.imp entries locally if that file is available. It may contain entries from other companies. Avoid sharing financial data in public issues.
