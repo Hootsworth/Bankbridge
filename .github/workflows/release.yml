@@ -1,0 +1,59 @@
+name: Publish verified build
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Successful main Build run ID
+        required: true
+      version:
+        description: Release tag (vX.Y.Z)
+        required: true
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run }}
+      TAG: ${{ inputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify provenance and package integrity
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > run.json
+          jq -e --arg repo "$GH_REPO" '.conclusion=="success" and .head_branch=="main" and .head_repository.full_name==$repo and .path==".github/workflows/build.yml" and (.event=="push" or .event=="workflow_dispatch")' run.json
+          echo "COMMIT=$(jq -r .head_sha run.json)" >> "$GITHUB_ENV"
+          gh run download "$RUN_ID" --dir assets
+          mkdir release
+          for arch in macOS-arm64 macOS-x64 Linux-x64 Linux-arm64 Windows-x64; do
+            base="Bankbridge-$arch"
+            if [[ "$arch" == Windows* ]]; then
+              unzip -t "assets/$base/$base.zip"
+              cp "assets/$base/$base.zip" release/
+            else
+              tar -tvzf "assets/$base/$base.tar.gz"
+              cp "assets/$base/$base.tar.gz" release/
+            fi
+          done
+          cd release
+          sha256sum Bankbridge-* > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Publish all five archives together
+        run: |
+          cat > notes.md <<'NOTES'
+          Portable Bankbridge for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Bankbridge.exe on Windows or ./Bankbridge from a terminal on macOS and Linux. Keep the terminal open. Python is included.
+
+          - Convert INR bank statements into TallyPrime Receipt and Payment vouchers. Export XML or connect to a local TallyPrime HTTP server.
+          - Handles common spreadsheet layout problems and supports manual column mapping.
+          - Each packaged app passed startup and sample-import tests on its target runner.
+
+          **Before live use** — Test on a company copy. Tally responses were simulated. Check the destination, totals and prior entries before enabling automatic posting. Duplicate tracking covers local sends only. These binaries have no publisher signature or Apple notarization. Compare SHA-256 digests or use the source installation if the binary is blocked.
+
+          [Setup and limitations](https://github.com/Hootsworth/Bankbridge#readme)
+          NOTES
+          gh release create "$TAG" release/* --target "$COMMIT" --title "Bankbridge $TAG" --notes-file notes.md
