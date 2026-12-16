@@ -15,20 +15,19 @@ def add(p, k, v=None, **attrs):
     return node
 
 
-def envelope(action, company=""):
+def envelope(action, company="", report="Vouchers"):
     root = Element("ENVELOPE")
     h = add(root, "HEADER")
     add(h, "VERSION", "1")
     add(h, "TALLYREQUEST", action)
     body = add(root, "BODY")
-    if action == "Import Data":
-        body = add(body, "IMPORTDATA")
-        desc = add(body, "REQUESTDESC")
-        add(desc, "REPORTNAME", "Vouchers")
+    if action == "Import":
+        add(h, "TYPE", "Data")
+        add(h, "ID", report)
     else:
         add(h, "TYPE", "Collection")
         add(h, "ID", "BridgeCollection")
-        desc = add(body, "DESC")
+    desc = add(body, "DESC")
     sv = add(desc, "STATICVARIABLES")
     if company:
         add(sv, "SVCURRENTCOMPANY", company)
@@ -67,7 +66,7 @@ def request(data, port=None, timeout=20):
             ) from exc
         for n in root.iter():
             n.tag = n.tag.rsplit("}", 1)[-1].upper()
-        if b"<IMPORTDATA>" not in data and (
+        if b"<TALLYREQUEST>Import</TALLYREQUEST>" not in data and (
             root.findtext(".//LINEERROR")
             or root.findtext(".//STATUS", "").strip() == "0"
         ):
@@ -105,8 +104,8 @@ def collection(kind, company="", port=None, timeout=20):
 
 
 def vouchers(company, bank, rows):
-    root, body, _ = envelope("Import Data", company)
-    data = add(body, "REQUESTDATA")
+    root, body, _ = envelope("Import", company)
+    data = add(body, "DATA")
     for row in rows:
         amount = Decimal(row["amount"])
         kind = row.get("kind") or ("Receipt" if amount > 0 else "Payment")
@@ -282,10 +281,9 @@ def detect(saved=None):
 def create_ledger(company, name, group, port):
     if not group.strip() or not name.strip():
         raise ValueError("A name and group are required.")
-    root, body, desc = envelope("Import Data", company)
-    desc.find("REPORTNAME").text = "All Masters"
+    root, body, _ = envelope("Import", company, "All Masters")
     ledger = add(
-        add(add(body, "REQUESTDATA"), "TALLYMESSAGE"),
+        add(add(body, "DATA"), "TALLYMESSAGE"),
         "LEDGER",
         NAME=name,
         ACTION="Create",

@@ -67,6 +67,11 @@ class Tests(unittest.TestCase):
             ["-22500.00", "1250.00", "35.40"],
         ):
             self.assertEqual(xml.findtext(".//SVCURRENTCOMPANY"), company)
+            self.assertEqual(xml.findtext("HEADER/TALLYREQUEST"), "Import")
+            self.assertEqual(xml.findtext("HEADER/TYPE"), "Data")
+            self.assertEqual(xml.findtext("HEADER/ID"), "Vouchers")
+            self.assertTrue(xml.findtext("BODY/DESC/STATICVARIABLES/SVCURRENTCOMPANY"))
+            self.assertIsNotNone(xml.find("BODY/DATA/TALLYMESSAGE/VOUCHER"))
             self.assertEqual(xml.findtext(".//VOUCHERTYPENAME"), kind)
             self.assertEqual(xml.findtext(".//AMOUNT"), value)
             self.assertEqual(sum(float(n.text) for n in xml.iter("AMOUNT")), 0)
@@ -172,7 +177,7 @@ class Tests(unittest.TestCase):
                 self.stop,
             )
         self.assertEqual(len(self.sent), 1)
-        self.assertEqual(self.sent[0].findtext(".//REPORTNAME"), "All Masters")
+        self.assertEqual(self.sent[0].findtext("HEADER/ID"), "All Masters")
         self.assertEqual(self.sent[0].findtext(".//LEDGER/PARENT"), "Sundry Creditors")
         self.assertEqual(self.sent[0].findtext(".//LEDGER/NAME"), "Widgets & Co")
 
