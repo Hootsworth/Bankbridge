@@ -1,4 +1,4 @@
-"""Native Bankbridge desktop client. No browser, listener or local web service."""
+"""Native Lakeside desktop client. No browser, listener or local web service."""
 
 from pathlib import Path
 import sys, queue, threading, tempfile
@@ -13,7 +13,7 @@ GUIDE = """Open your company in TallyPrime. On the same PC, go to F1 (Help) → 
 
 Choose Both or Server under “TallyPrime acts as”. Use port 9000 or the port shown in Tally. If your version shows Enable ODBC, select Yes for that configuration.
 
-If Connectivity is missing, try Exchange → Data Synchronization. Save the settings and keep your company open. Bankbridge reads Tally XML directly and retries automatically."""
+If Connectivity is missing, try Exchange → Data Synchronization. Save the settings and keep your company open. Lakeside reads Tally XML directly and retries automatically."""
 
 
 class Desktop:
@@ -40,7 +40,7 @@ class Desktop:
         self.scope = ("", "")
         self.cancel = threading.Event()
         self.events = queue.Queue()
-        root.title("Bankbridge")
+        root.title("Lakeside")
         root.configure(bg=BG)
         root.geometry(
             f"{min(1320,root.winfo_screenwidth()-44)}x{min(820,root.winfo_screenheight()-85)}"
@@ -49,7 +49,7 @@ class Desktop:
         theme(root)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.report_callback_exception = lambda typ, err, tb: messagebox.showerror(
-            "Bankbridge", str(err), parent=root
+            "Lakeside", str(err), parent=root
         )
         side = frame(root, NAV, width=180)
         side.pack(side="left", fill="y")
@@ -60,7 +60,7 @@ class Desktop:
         logo.pack(side="left")
         logo.create_line(2, 24, 2, 6, 14, 20, 26, 6, 26, 24, fill="#7EE1C5", width=3)
         logo.create_line(2, 6, 14, 10, 26, 6, fill="#7EE1C5", width=2)
-        label(brand, "Bankbridge", 19, "white", True).pack(side="left", padx=6)
+        label(brand, "Lakeside", 19, "white", True).pack(side="left", padx=6)
 
         def nav(name, fn, active=False):
             b = label(
@@ -91,7 +91,7 @@ class Desktop:
         nav("Tally import log", self.tally_log)
         nav("Map columns", self.mapping)
         nav("Open example", lambda: self.load(SAMPLE))
-        label(side, "Desktop   /   1.3.3", 12, "#A9BED1").pack(
+        label(side, "Desktop   /   1.3.4", 12, "#A9BED1").pack(
             side="bottom", padx=20, pady=22, anchor="w"
         )
         self.badge = label(side, "Checking Tally…", 13, "#9ADCC7", True, cursor="hand2")
@@ -266,7 +266,7 @@ class Desktop:
                 if failed:
                     failed(err)
                 else:
-                    messagebox.showerror("Bankbridge", str(err))
+                    messagebox.showerror("Lakeside", str(err))
             else:
                 done(value)
 
@@ -1157,7 +1157,7 @@ class Desktop:
             self.root,
             "Activity log",
             text,
-            lambda: self.save_text("bankbridge-log.txt", text),
+            lambda: self.save_text("lakeside-log.txt", text),
         )
 
     def save_text(self, name, text):
@@ -1237,7 +1237,7 @@ class Desktop:
         ):
             return
         path = filedialog.asksaveasfilename(
-            initialfile="Bankbridge.xml", defaultextension=".xml"
+            initialfile="Lakeside.xml", defaultextension=".xml"
         )
         if path:
             Path(path).write_bytes(tally.vouchers(*self.dest(), batch))
@@ -1302,7 +1302,7 @@ def main():
 
         return reconcile.run(DB)
     root = tk.Tk()
-    icon = SAMPLE.with_name("Bankbridge.png")
+    icon = SAMPLE.with_name("Lakeside.png")
     if icon.exists() and sys.platform != "darwin":
         root.iconphoto(True, tk.PhotoImage(file=str(icon)))
     if "--smoke" in sys.argv:

@@ -33,29 +33,29 @@ jobs:
         shell: bash
         run: |
           set -eu
-          args=(--windowed --name Bankbridge --add-data "static/sample.xlsx:static" --add-data "build/Bankbridge.png:static" --exclude-module PIL)
+          args=(--windowed --name Lakeside --add-data "static/sample.xlsx:static" --add-data "build/Lakeside.png:static" --exclude-module PIL)
           if [[ "$RUNNER_OS" = Windows ]]; then
-            python -m PyInstaller "${args[@]}" --onefile --icon build/Bankbridge.ico app.py
-            python smoke.py dist/Bankbridge.exe
+            python -m PyInstaller "${args[@]}" --onefile --icon build/Lakeside.ico app.py
+            python smoke.py dist/Lakeside.exe
           elif [[ "$RUNNER_OS" = macOS ]]; then
-            python -m PyInstaller "${args[@]}" --onedir --icon build/Bankbridge.icns --osx-bundle-identifier me.hootsworth.bankbridge app.py
-            python smoke.py dist/Bankbridge.app/Contents/MacOS/Bankbridge
+            python -m PyInstaller "${args[@]}" --onedir --icon build/Lakeside.icns --osx-bundle-identifier me.hootsworth.bankbridge app.py
+            python smoke.py dist/Lakeside.app/Contents/MacOS/Lakeside
           else
             python -m PyInstaller "${args[@]}" --onefile app.py
-            xvfb-run -a python smoke.py dist/Bankbridge
+            xvfb-run -a python smoke.py dist/Lakeside
           fi
           cp README.md dist/
           cd dist
           if [[ "$RUNNER_OS" = Windows ]]; then
-            python -m zipfile -c Bankbridge-Windows-x64.zip Bankbridge.exe README.md
+            python -m zipfile -c Lakeside-Windows-x64.zip Lakeside.exe README.md
           elif [[ "$RUNNER_OS" = macOS ]]; then
-            tar -czf Bankbridge-${{ matrix.platform }}.tar.gz Bankbridge.app README.md
+            tar -czf Lakeside-${{ matrix.platform }}.tar.gz Lakeside.app README.md
           else
-            tar -czf Bankbridge-${{ matrix.platform }}.tar.gz Bankbridge README.md
+            tar -czf Lakeside-${{ matrix.platform }}.tar.gz Lakeside README.md
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: Bankbridge-${{ matrix.platform }}
+          name: Lakeside-${{ matrix.platform }}
           path: |
             dist/*.tar.gz
             dist/*.zip

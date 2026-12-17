@@ -1,4 +1,4 @@
-"""Rasterize the geometric Bankbridge mark for native packaging."""
+"""Rasterize the geometric Lakeside mark for native packaging."""
 
 from PIL import Image, ImageDraw
 from pathlib import Path
@@ -17,6 +17,6 @@ for line in [
         [(x * s, y * s) for x, y in line], fill="#7EE1C5", width=3 * s, joint="curve"
     )
 img = img.resize((1024, 1024), Image.Resampling.LANCZOS)
-img.save(out / "Bankbridge.ico")
-img.save(out / "Bankbridge.icns")
-img.resize((128, 128), Image.Resampling.LANCZOS).save(out / "Bankbridge.png")
+img.save(out / "Lakeside.ico")
+img.save(out / "Lakeside.icns")
+img.resize((128, 128), Image.Resampling.LANCZOS).save(out / "Lakeside.png")

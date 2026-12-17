@@ -1,26 +1,26 @@
-# Bankbridge Desktop 1.3.2
+# Lakeside Desktop 1.3.4
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 
-Bankbridge is a native desktop application for converting Indian bank statements into TallyPrime vouchers. It uses local rules and SQLite, with no browser, web server, AI model or cloud account.
+Lakeside is a native desktop application for converting Indian bank statements into TallyPrime vouchers. It uses local rules and SQLite, with no browser, web server, AI model or cloud account.
 
 ## Open the app
 
-Extract the archive for your system. Open Bankbridge.exe on Windows x64, Bankbridge.app on an Apple silicon or Intel Mac, or run ./Bankbridge on Linux x64 or ARM64. Python is included. Compare the SHA-256 digest with the release checksums. Builds lack publisher signatures and Apple notarization. If an executable is blocked, use the source setup or contact your administrator.
+Extract the archive for your system. Open Lakeside.exe on Windows x64, Lakeside.app on an Apple silicon or Intel Mac, or run ./Lakeside on Linux x64 or ARM64. Python is included. Compare the SHA-256 digest with the release checksums. Builds lack publisher signatures and Apple notarization. If an executable is blocked, use the source setup or contact your administrator.
 
-**Upgrading from 1.0** — Quit the old app and back up your database first. The package uses the same user profile and reads the existing history, including pending records. Source installations with an existing bridge.sqlite beside app.py continue using that file. If switching from a source installation, migrate the database to ~/.bankbridge/bridge.sqlite with both apps closed. Never overwrite another import history. Keep this file private. It holds unencrypted ledger mappings, account identifiers, activity and transaction fingerprints.
+**Upgrading from Bankbridge** — Quit the old app and back up your database first. The package uses the same user profile and reads the existing history, including pending records. Source installations with an existing bridge.sqlite beside app.py continue using that file. If switching from a source installation, migrate the database to ~/.bankbridge/bridge.sqlite with both apps closed. Never overwrite another import history. Keep this file private. It holds unencrypted ledger mappings, account identifiers, activity and transaction fingerprints.
 
 ## Connect to TallyPrime
 
-1. Open a test copy of the intended company on the same machine as Bankbridge.
+1. Open a test copy of the intended company on the same machine as Lakeside.
 2. Try **F1 (Help) → Settings → Connectivity → Client/Server Configuration**. Set **TallyPrime acts as** to **Both** or **Server**, check the port (usually 9000) and save. If your version shows **Enable ODBC**, use **Yes** for that configuration. Another path is **Exchange → Data Synchronization**. See [Tally connectivity](https://help.tallysolutions.com/collections-using-tdl-query/) and [integration prerequisites](https://help.tallysolutions.com/pre-requisites-for-integrations/).
-3. Bankbridge checks the local XML service at startup and retries while offline. On Windows it can read common port settings in the standard TallyPrime installation folder. Use **Connection** for a custom port. The app never changes Tally settings. Keep the service restricted to trusted local access.
+3. Lakeside checks the local XML service at startup and retries while offline. On Windows it can read common port settings in the standard TallyPrime installation folder. Use **Connection** for a custom port. The app never changes Tally settings. Keep the service restricted to trusted local access.
 4. Verify the company and bank ledger. Direct posting uses the local Tally HTTP endpoint. On machines without TallyPrime, enter names manually and export XML for manual import. Live Tally integration was tested with simulated responses. Check your Tally version and configuration with a backup company before using live books.
 
 ## Review and post
 
 - Open one INR account per statement. Supported formats include XLSX, XLS, CSV, TSV and simple HTML tables up to 16 MB, 50,000 rows and 512 columns. Remove passwords, flatten complex merges and paste formulas as values into a copy first. Check source totals and dates. Use **Map columns** for unusual headers.
-- Bankbridge recognises common date, amount, debit, credit, balance, reference and counter-ledger columns. In **Edit ledger**, assign one or several selected rows. Review suggestions based on names, ATM withdrawals, bank charges, cash deposits, salary, office rent and interest. Cash or bank counterparties under supported direct Tally groups produce Contra vouchers. Offline XML cannot infer Tally group membership.
+- Lakeside recognises common date, amount, debit, credit, balance, reference and counter-ledger columns. In **Edit ledger**, assign one or several selected rows. Review suggestions based on names, ATM withdrawals, bank charges, cash deposits, salary, office rent and interest. Cash or bank counterparties under supported direct Tally groups produce Contra vouchers. Offline XML cannot infer Tally group membership.
 - **New ledgers** lists missing names with suggested groups. Double-click to change the group or choose an existing ledger. Select individual rows or all, then confirm creation. This creates basic masters only. Complete tax, bill-wise or other additional details in Tally when needed.
 - **Ledger rules** saves exact narration matches or directional keywords to an identified account. An exact full account number and holder on one recognised sheet are required. Remembering a new correction pauses saved automation until you enable it again. Optional auto-post only runs on new uploads when all new entries match saved rules and the Tally check succeeds. Choose **Pause auto-post** before opening a file to review it manually.
 - **Check in Tally** reads bank entries over the statement dates. Compare potential duplicates under **Edit ledger**. Confirmed matches and locally posted entries stay out of the batch. **Post ready** includes all ready rows even when filtered. Check the count and target in the confirmation. Manual XML imports are outside local history.
@@ -45,14 +45,14 @@ The desktop importer normalises Tally response counters, surfaces error text and
 
 ### Duplicate checks in 1.3.1
 
-The statement table and the Tally voucher response are separate sources. Bankbridge now requests vouchers for the selected bank only. If Tally returns incomplete ledger details, it tries a broader read of that ledger automatically. If verification still fails, the statement stays open and the Activity log shows the first affected voucher when available. Check the voucher in Tally and then choose **Check in Tally**. Reconnecting is only needed for a lost connection. Live posting stays paused while results are uncertain. XML export does not verify duplicates by itself.
+The statement table and the Tally voucher response are separate sources. Lakeside now requests vouchers for the selected bank only. If Tally returns incomplete ledger details, it tries a broader read of that ledger automatically. If verification still fails, the statement stays open and the Activity log shows the first affected voucher when available. Check the voucher in Tally and then choose **Check in Tally**. Reconnecting is only needed for a lost connection. Live posting stays paused while results are uncertain. XML export does not verify duplicates by itself.
 
 Spreadsheet headers may include Payment and Receipt (also Reciept). Ledger provides a suggested counter-ledger. Voucher and Status are display fields and cannot establish that a transaction is posted.
 
 Dates default to Indian day-first order. For example, 01/04/2025 displays as 01 Apr 2025 and is sent as 20250401. Excel dates, ISO timestamps, English month names, dotted dates and day-first compact dates are supported. For US numeric statements select month-first under Map columns and specify the column letters. Check ambiguous dates in the preview before posting.
 
-### Late statement headers and missing Tally dates in 1.3.2
+### Late statement headers and missing Tally dates in 1.3.4
 
-Bankbridge looks for the headings throughout the sheet and displays the detected header row. It recognises Remarks (Narration), Widthdrawal Amt and Withdrawal Amt. When Transaction Date, Value Date and Posted Date are present, it uses Transaction Date. It prefers Tran.ID and falls back to Cheque No / Ref Number when blank. If you previously mapped a different reference column, use the same manual mapping when checking old pending rows to retain the same transaction fingerprint.
+Lakeside looks for the headings throughout the sheet and displays the detected header row. It recognises Remarks (Narration), Widthdrawal Amt and Withdrawal Amt. When Transaction Date, Value Date and Posted Date are present, it uses Transaction Date. It prefers Tran.ID and falls back to Cheque No / Ref Number when blank. If you previously mapped a different reference column, use the same manual mapping when checking old pending rows to retain the same transaction fingerprint.
 
-The dates in the duplicate-check message are the requested statement range. A missing voucher date in Tally’s response is a different field. A voucher number is optional for this lookup. Bankbridge checks the returned collection and can request a read-only [Day Book XML report](https://help.tallysolutions.com/sample-xml/) over the same dates when a voucher date is missing. This can include other ledger entries within the same company and period. Only entries for the selected bank are used. If coverage is uncertain, live posting remains paused.
+The dates in the duplicate-check message are the requested statement range. A missing voucher date in Tally’s response is a different field. A voucher number is optional for this lookup. Lakeside checks the returned collection and can request a read-only [Day Book XML report](https://help.tallysolutions.com/sample-xml/) over the same dates when a voucher date is missing. This can include other ledger entries within the same company and period. Only entries for the selected bank are used. If coverage is uncertain, live posting remains paused.
