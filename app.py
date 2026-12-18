@@ -19,7 +19,10 @@ If Connectivity is missing, try Exchange → Data Synchronization. Save the sett
 from workspace import ReviewTools, templates
 
 
-class Desktop(ReviewTools):
+from accounting import Accounting
+
+
+class Desktop(ReviewTools, Accounting):
     def __init__(self, root, journal, testing=False):
         self.root = root
         self.j = journal
@@ -73,7 +76,7 @@ class Desktop(ReviewTools):
                 "#FFFFFF" if active else "#D1DFEC",
                 active,
                 padx=16,
-                pady=5,
+                pady=4,
                 cursor="hand2",
                 takefocus=True,
             )
@@ -85,6 +88,13 @@ class Desktop(ReviewTools):
             for ev in ["<Button-1>", "<Return>"]:
                 b.bind(ev, lambda _: self.idle_call(fn))
 
+            return b
+
+        self.inbox = []
+        self.seen = {}
+        nav("Sales / Purchases", self.register)
+        nav("GST comparison", self.gst)
+        self.automation_link = nav("Automation", self.automation)
         nav("Statement", self.all_rows, True)
         nav("Dry run", self.dry_run)
         nav("Split / Bills", self.split)
@@ -98,7 +108,7 @@ class Desktop(ReviewTools):
         nav("Tally import log", self.tally_log)
         nav("Map / Templates", self.mapping)
         nav("Open example", lambda: self.load(SAMPLE))
-        label(side, "Desktop   /   1.6.0", 12, "#A9BED1").pack(
+        label(side, "Desktop   /   1.9.0", 12, "#A9BED1").pack(
             side="bottom", padx=20, pady=22, anchor="w"
         )
         self.badge = label(side, "Checking Tally…", 13, "#9ADCC7", True, cursor="hand2")
@@ -220,6 +230,7 @@ class Desktop(ReviewTools):
         root.after(70, self.poll)
         if not testing:
             root.after(120, self.probe)
+            root.after(1000, self.timer)
 
     def close(self):
         if self.busy:
@@ -927,7 +938,7 @@ class Desktop(ReviewTools):
                 "Ledger rules",
                 "Open a statement and choose both the company and bank ledger. You can also remember a correction in Edit ledger.",
             )
-        d = dialog(self.root, "Ledger rules", 770, 535)
+        d = dialog(self.root, "Ledger rules", 850, 585)
         p = panel(d)
         label(p, "Account rules", 21, bold=True).pack(fill="x")
         label(
@@ -941,7 +952,14 @@ class Desktop(ReviewTools):
         foot = frame(p)
         foot.pack(side="bottom", fill="x")
         t = table(
-            p, [("Direction", 105), ("Match", 90), ("Narration", 225), ("Ledger", 175)]
+            p,
+            [
+                ("Direction", 105),
+                ("Match", 90),
+                ("Narration", 185),
+                ("Ledger", 145),
+                ("Range / action", 210),
+            ],
         )
 
         def draw():
@@ -956,6 +974,8 @@ class Desktop(ReviewTools):
                         "Exact" if r.get("exact") else "Contains",
                         r["text"],
                         r["ledger"],
+                        f"{r.get('min') or '0'} – {r.get('max') or '∞'} / "
+                        + ("Review" if r.get("review") else "Assign"),
                     ),
                 )
 
@@ -970,7 +990,28 @@ class Desktop(ReviewTools):
         ledger = box(line1, sorted(self.ledgers), 16)
         ledger.pack(side="left")
 
+        limits = frame(foot)
+        limits.pack(fill="x")
+        bounds = []
+        for title in ["Min ₹", "Max ₹"]:
+            label(limits, title, 13).pack(side="left")
+            inp = ttk.Entry(limits, width=12)
+            inp.pack(side="left", padx=5)
+            bounds.append(inp)
+        manual = tk.BooleanVar()
+        check(limits, "Require review even if matched", manual).pack(side="left")
+
         def add():
+            try:
+                from statement import money
+
+                low, high = [
+                    str(money(w.get())) if w.get().strip() else "" for w in bounds
+                ]
+                if Decimal(low or 0) < 0 or high and Decimal(high) < Decimal(low or 0):
+                    raise ValueError("Check the amount range.")
+            except Exception as exc:
+                return messagebox.showerror("Rule", str(exc), parent=d)
             if (
                 len(keyword.get().strip()) < 3
                 or not ledger.get().strip()
@@ -982,6 +1023,9 @@ class Desktop(ReviewTools):
             rules.append(
                 dict(
                     text=keyword.get().strip(),
+                    min=low,
+                    max=high,
+                    review=manual.get(),
                     side="out" if not direction.current() else "in",
                     ledger=ledger.get().strip(),
                 )
@@ -1380,10 +1424,27 @@ def main():
             assert gui.actions[2].winfo_ismapped() and not gui.actions[2].instate(
                 ["disabled"]
             )
-            for fn in (gui.mapping, gui.dry_run):
+            for fn in (gui.mapping, gui.dry_run, gui.register, gui.gst, gui.automation):
                 fn()
                 root.update()
                 root.grab_current().destroy()
+            import routines
+            from datetime import date
+
+            rule = routines.schedule(
+                "Example",
+                "Fees",
+                "2026-01-31",
+                "Monthly",
+                "Expense",
+                "Bank",
+                "100",
+                "Payment",
+            )
+            gui.review_plans(routines.due([rule], {}, date(2026, 2, 28)))
+            root.update()
+            assert root.grab_current().title() == "Voucher review"
+            root.grab_current().destroy()
             gui.tree.selection_set("1")
             gui.ledgers = {"Fees": "Indirect Expenses"}
             for fn in (gui.split, gui.drafts):

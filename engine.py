@@ -183,22 +183,29 @@ def canonical(value):
 
 def propose(r, rules, ledgers, bank, names=None):
     desc = norm(r["description"])
-    hits = {
-        rule["ledger"]
+    matches = [
+        rule
         for rule in rules
-        if rule["side"] == side(r)
+        if abs(Decimal(r["amount"])) >= Decimal(rule.get("min") or 0)
+        and abs(Decimal(r["amount"])) <= Decimal(rule.get("max") or "1e14")
+        and rule["side"] == side(r)
         and norm(rule["text"])
         and (
             norm(rule["text"]) == desc
             if rule.get("exact")
             else norm(rule["text"]) in desc
         )
-    }
+    ]
+    hits = {rule["ledger"] for rule in matches}
     provided = r.get("supplied", "")
     if len(hits) > 1 or (provided and hits and provided not in hits):
         return "", "Rule conflict"
     if hits:
-        return hits.pop(), "Saved rule"
+        return hits.pop(), (
+            "Review rule"
+            if any(rule.get("review") for rule in matches)
+            else "Saved rule"
+        )
     if provided:
         candidate, source = provided, "Statement"
     else:

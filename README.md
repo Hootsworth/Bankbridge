@@ -1,10 +1,20 @@
-# Lakeside Desktop 1.6.0
+# Lakeside Desktop 1.9.0
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 
-Lakeside is a native desktop application for converting Indian bank statements into TallyPrime vouchers. It uses local rules and SQLite, with no browser, web server, AI model or cloud account.
+Lakeside is a native desktop application for Indian bank statements, invoice imports, GST comparison and recurring TallyPrime vouchers. It uses local rules and SQLite, with no browser, web server, AI model or cloud account.
 
-## What's new in 1.6
+## New in 1.9
+
+**Sales / Purchases** — Choose a company and one voucher type per file. Save the CSV template. Use Date, Invoice, Party, Ledger and Taxable as minimum columns. Enter separate CGST, SGST, IGST and Cess amounts as applicable, plus Total to cross-check. Positive amounts only, including Credit Note and Debit Note. Preserve invoice identifiers as text. For stock invoices include Item, Quantity, Unit and Rate. Discount is the line discount in rupees. Repeat party and invoice details with distinct Line values and line-level totals for multiple items. Use existing stock items with matching units. Avoid merged headings, formulas, summary rows, non-register tabs and custom voucher types.
+
+Double-click a voucher to review. Select rows and choose Parties to approve missing basic ledgers. Complete registration, bill and tax settings in Tally. Check reads local history, current masters and voucher references for one April–March period. Post checks again, then sends one voucher at a time. Tally controls voucher numbering. The source number is stored as Reference. Reopen the same register and select Resolve after checking uncertain writes. XML bypasses live checks. Confirm balances and statutory reports in a test company. Custom groups, GST classification, place of supply, batches, godowns, reverse charge, e-invoicing, rounding and custom numbering need separate verification. The importer uses supplied taxes and does not determine tax liability.
+
+**GST comparison** — Choose Sales / GSTR-1 or Purchases / GSTR-2B. Select a book export and the matching return. Use a flat invoice-level sheet with Date, Invoice, GSTIN, Taxable and tax amounts, or supported JSON b2b or data.docdata.b2b invoices. Standard PAN-based GSTIN checks are local. Compare the same period. Repeated invoice keys require review. Only B2B invoices are covered. No filing, portal access or ITC eligibility determination.
+
+**Automation** — Save fixed weekly, monthly, quarterly or yearly Journal, Payment or Receipt entries and select Review due. Month-end dates clamp to the last day and recover in longer months. Review old periods separately. Choose a watched folder for local Excel and CSV discovery. Files appear after two stable scans while Lakeside runs. Open them for review or dismiss without modifying the source. Schedules and the folder path are stored in the local unencrypted profile. Due entries and watched files require review. Ledger rules now accept inclusive minimum and maximum absolute amounts and a required-review option. Existing bank auto-post preferences still apply to normal uploads.
+
+## Banking tools
 
 1. **Diagnostics** reads the local XML service, open company, ledger group and bank entries. **Dry run** previews debits, credits and skipped rows. With a connection it validates the ready batch against fresh Tally data without sending an import. This cannot prove write access or detect every company restriction.
 2. **Map / Templates** supports bank-style Excel and delimited registers. Enter the exact visible sheet name to skip cover sheets or leave blank for all. Enter the header row, inspect headings, then map column letters. Save a named template locally. On the next file select its name, click Load and Apply mapping. Unchanged templates check header text and positions. Review every custom import. Use positive receipts and negative payments for signed amounts.

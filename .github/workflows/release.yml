@@ -48,7 +48,10 @@ jobs:
           cat > notes.md <<'NOTES'
           Portable Lakeside for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Lakeside.exe on Windows, Lakeside.app on macOS, or ./Lakeside on Linux. Python is included.
 
-          - New in 1.6.0 — read-only dry run and diagnostics, review drafts, split vouchers, partial bill settlement, named spreadsheet templates and worksheet selection.
+          - Lakeside 1.9.0 adds sales and purchase registers, credit and debit notes, item lines and approval for new parties.
+          - Compare exported B2B invoice data with GSTR-1 and GSTR-2B files locally. No filing or automatic tax adjustments.
+          - Schedule recurring vouchers for review, watch a local folder and set amount limits on ledger rules.
+          - Banking tools include read-only dry run and diagnostics, review drafts, split vouchers, partial bill settlement, named spreadsheet templates and worksheet selection.
           - Verify bill allocations in a test company first. Standard direct debtor and creditor groups with readable outstanding bills are required.
           - Convert INR bank statements into TallyPrime Payment, Receipt and Contra vouchers. Export XML or connect to a local TallyPrime HTTP server.
           - Native desktop app with no web server or AI. Approve missing ledgers in bulk and remember corrections.
