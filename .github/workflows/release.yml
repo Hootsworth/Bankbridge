@@ -48,12 +48,16 @@ jobs:
           cat > notes.md <<'NOTES'
           Portable Lakeside for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Lakeside.exe on Windows, Lakeside.app on macOS, or ./Lakeside on Linux. Python is included.
 
-          **Upgrade** — Close the old app and copy your original company file before upgrading. The new schema cannot be opened by older versions. Working files are unencrypted. Keep your backup and Owner passwords safe.
+          **Upgrade** — Close the old app and copy your original company file before upgrading. Use 3.6 for upgraded books. Older versions lack the new controls. Working files are unencrypted. Keep your backup and Owner passwords safe.
 
+          - 3.0–3.2 · Party terms and limits, invoices and returns, ageing and local reminders.
+          - 3.3–3.5 · Import statements into Books, reconcile transfers, handle cheques and review gateway and marketplace payouts with a CSV template.
+          - 3.6 · Simulated payments and feed with consent and separate approval. No live bank connection, fund transfers or statutory invoice generation.
+          - Install 3.6 manually once. Desktop builds check GitHub for updates, verify downloads and ask before restarting. Disable automatic downloads in the version menu. Source installations update manually.
           - 2.7 · Review aged balances under Outstanding. Match payments, split receipts across bills and undo individual matches.
           - 2.8 · Add Owners, Bookkeepers and Viewers. Review audit events and lock or reopen periods. Roles apply inside Books only.
           - 2.9 · Create verified encrypted backups and restore to a new file. Close completed April–March years with a mandatory pre-close backup and permanent year lock.
-          - [Books guide and limitations](https://github.com/Hootsworth/Bankbridge/blob/v2.9.0/BOOKS.md). Books remains separate from Tally Connect.
+          - [Books guide and limitations](https://github.com/Hootsworth/Bankbridge/blob/v3.6.0/BOOKS.md). Books remains separate from Tally Connect.
           - CSV imports include format guides, blank templates and downloadable issue reports.
           - Tally Connect includes sales and purchase registers, credit and debit notes, item lines and approval for new parties.
           - Compare exported B2B invoice data with GSTR-1 and GSTR-2B files locally. No filing or automatic tax adjustments.

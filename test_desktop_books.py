@@ -108,6 +108,9 @@ class DesktopBooks(unittest.TestCase):
             self.csv.write_text(headers + "\n" + example)
             if k == "local":
                 self.assertEqual(len(self.load(example)), 1)
+            elif k == "payout":
+                import commerce
+                self.assertEqual(len(commerce.payouts(self.csv)), 1)
             elif k == "bank":
                 self.assertFalse(statement.parse(self.csv.read_bytes())["issues"])
             else:

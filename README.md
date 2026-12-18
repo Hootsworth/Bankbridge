@@ -4,7 +4,7 @@
 
 Lakeside is an offline-first accounting desktop app. Choose Books for independent INR ledgers or Tally Connect for the existing TallyPrime integration. They use separate stores. Opening a company never migrates or synchronises it automatically.
 
-## Lakeside Desktop 2.9.0
+## Lakeside Desktop 3.6.0
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 
@@ -14,7 +14,11 @@ Lakeside is a native desktop application for Indian bank statements, invoice imp
 
 **Upgrading from 2.6** — Close the old version and copy your company file before upgrading. Earlier versions cannot reopen upgraded books. Working files are unencrypted. Test on a copy.
 
-**New in 2.9** — Review Outstanding and use Manage → Match payments for full or partial settlements. Company contains access roles, audit history, period locks, encrypted backups and financial-year closing. Restore to a new file from the Books start screen. Keep passwords separately.
+**Trade & banking** — Track customer and supplier terms, enter invoices and returns, review overdue balances and draft reminders. Import statements directly into Books, reconcile bank entries, handle cheques and record gateway payouts. The payment simulator uses local test instructions only.
+
+**Desktop updates** — Install 3.6 manually once. Packaged builds check the public GitHub release API at startup and every eight hours. They send no accounting data. Use the version menu to disable automatic downloads or check manually. An update must match the platform, GitHub asset size, SHA-256 digest and declared version. Restart when prompted after saving open work. The updated copy runs under ~/.bankbridge/updates. The original launcher checks for the active version and stays available if startup fails. Source users update manually. This trusts GitHub and the repository publisher. There is no independent code signing. Keep backups before upgrading.
+
+**Books controls** — Review Outstanding and use Manage → Match payments for full or partial settlements. Company contains access roles, audit history, period locks, encrypted backups and financial-year closing. Restore to a new file from the Books start screen. Keep passwords separately.
 
 **Books** opens first. Create a company and save the private .lakeside file in a writable folder. Open Manage to add ledgers, subgroups, opening balances or local voucher CSVs. Enter vouchers with positive INR amounts on separate Dr and Cr lines. Pick a report and choose Year or enter From and To dates. Double-click a ledger to drill down. See the [Books guide](BOOKS.md) for the CSV layout and limitations.
 

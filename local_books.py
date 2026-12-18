@@ -55,6 +55,9 @@ def setup(path, company, start):
 
 
 def prepare(db):
+    import commerce
+
+    commerce.prepare(db)
     # Additive extension. CLI-created accounts are classified under their root.
     db.execute(
         "CREATE TABLE IF NOT EXISTS account_groups(name TEXT PRIMARY KEY,parent TEXT,category TEXT NOT NULL)"
@@ -82,6 +85,17 @@ def chart(path):
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='membership'"
             ).fetchone()
         )
+        import commerce
+
+        if (
+            ready
+            and not commerce.available(db)
+            and db.execute("SELECT role()").fetchone()[0] == "Viewer"
+        ):
+            raise ValueError(
+                "A Bookkeeper or Owner needs to open this older company once to enable Trade & banking."
+            )
+        ready = ready and commerce.available(db)
     if not ready:
         with b.transaction(path, True) as db:
             prepare(db)

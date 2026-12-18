@@ -3,6 +3,7 @@
 import csv
 from tkinter import simpledialog
 from book_tools import BookTools
+from trade_ui import Trade
 import controls as ctl
 import sqlite3
 from datetime import date
@@ -54,7 +55,7 @@ def checked(d, fn):
         messagebox.showerror("Check your entry", str(ex), parent=d)
 
 
-class BooksView(BookTools, tk.Frame):
+class BooksView(Trade, BookTools, tk.Frame):
     def __init__(self, root):
         super().__init__(root, bg=BG)
         self.root = root
@@ -254,6 +255,7 @@ class BooksView(BookTools, tk.Frame):
         menu_button(head, "Manage", manage, lambda fn: checked(self.root, fn)).pack(
             side="right"
         )
+        self.trade_menu(head)
         label(head, company, 25, bold=True).pack(side="left")
         label(
             self,

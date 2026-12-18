@@ -7,7 +7,15 @@ from widgets import *
 from statement import day
 import local_books as lb, books as b
 
+from commerce import PAYOUT_HEADER
+
 GUIDES = {
+    "payout": (
+        "Platform payouts",
+        PAYOUT_HEADER,
+        "Shop,S-001,01/04/2026,Bank,Gateway,100,2,3,4,5,6,80",
+        "Use one line per marketplace or gateway payout. Bank and Clearing must be existing ledger names. Enter deductions as positive INR. Gross less deductions must equal Net.",
+    ),
     "bank": (
         "Bank statement",
         "Date,Narration,Debit,Credit,Reference,Balance",
@@ -85,7 +93,7 @@ def guide(parent, kind, callback, source=None, role=None):
             title=title,
             filetypes=(
                 [("CSV", "*.csv")]
-                if kind == "local"
+                if kind in ("local", "payout")
                 else [
                     (
                         "Supported files",

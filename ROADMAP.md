@@ -6,7 +6,7 @@ Research baseline · 18 December 2026 · [Apache-2.0](LICENSE) · [Try the first
 
 **First customer.** An INR service firm with one company, one owner, a bookkeeper and an external accountant. Start with a month of non-tax sample transactions. Add an Indian GST-registered service firm, a distributor, a manufacturer and a multi-branch employer in that order. An accountant signs off on the scope actually tested for each pilot.
 
-**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. Desktop 2.9 includes standalone Books for INR companies, local journal and voucher CSV entry, opening balances, grouped ledgers and financial reports. A1–A7 and B3 have partial or prototype coverage including dated allocations, roles, locks, history, encrypted backups, restore and year close. Independent review, recovery codes and signed audit exports remain open. The broader acceptance tests below remain the target. Tally Connect is separate.
+**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. Desktop 3.6 includes standalone Books for INR companies, local journal and voucher CSV entry, opening balances, grouped ledgers and financial reports. A1–A7 and B3 have partial or prototype coverage including dated allocations, roles, locks, history, encrypted backups, restore and year close. Independent review, recovery codes and signed audit exports remain open. The broader acceptance tests below remain the target. Tally Connect is separate.
 
 ## How we measure replacement
 
@@ -32,6 +32,8 @@ Compare with [accounting](https://help.tallysolutions.com/tally-prime/accounting
 **First release gate.** Complete a service company's month with an opening entry, sales, expenses, a partial receipt, a correction, a bank reconciliation, a period lock and a clean restore. Include B1–B4 and C1 in this pilot. Do not designate the prototype as the system of record.
 
 ## Stage B · Collect, pay and reconcile
+
+**3.0–3.6 prototype** · B1 through B7 map in sequence to releases 3.0 through 3.6, shipped together. [Trade & banking guide](BOOKS.md). B5 uses generic CSV advice, B6 uses normalized payout files and B7 runs only in a local simulator. Live providers, bank-specific payment formats, historical interest schedules and independent review remain open.
 
 References include [banking](https://help.tallysolutions.com/banking/), [reconciliation reports](https://help.tallysolutions.com/bank-recon-reports/) and [bank connections](https://help.tallysolutions.com/bank-connections/).
 

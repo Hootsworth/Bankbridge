@@ -1,4 +1,4 @@
-# Lakeside Books 2.9
+# Lakeside Books 3.6
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
 
@@ -91,3 +91,25 @@ Test **Restore backup** on the Books start screen. Choose a new private location
 After March 31 review the reports, then choose **Company → Close year**. The earliest unclosed year comes first. If a manual lock covers the closing date, move it back first. Confirm the result and save a verified pre-close backup. Closing clears income and expense ledgers, transfers net profit or loss to Retained earnings under equity, and permanently locks that year. Balance sheet accounts and open bills continue in the same file. Profit & loss excludes the closing transfer.
 
 These are local INR prototype workflows. Validate on a copy with your accountant. No statutory compliance certification, automatic Tally sync or shared-server access is implied. See the [roadmap](ROADMAP.md).
+
+
+## Trade & banking · 3.0–3.6
+
+Use **Books → Trade & banking**. Back up the closed company before upgrading. A Bookkeeper or Owner should open a 2.9 book once to create the extra tables. Keep using the new app for that file. Older versions cannot enforce the new rules.
+
+1. **Party directory** uses a separate Customers or Suppliers ledger per party. Record contact details, billing and shipping addresses, credit days, a net exposure limit and annual interest. Zero disables the limit. Terms are captured when posting, so changes do not rewrite old due dates. Use distinct opening references. Record advances as receipts or payments.
+2. **Invoice or return** records an accounting voucher. Choose a Credit Note for a sales return or a Debit Note for a purchase return. Net equals gross less discount plus fee and signed round-off. These adjustments share the selected income or expense ledger. Match the return to the original under Manage. These are not statutory tax invoices.
+3. **Ageing & reminders** uses the report end date. Older entries without terms are due immediately. Interest is an estimate on remaining principal for overdue days using a 365-day year. It does not reconstruct historical daily balances. Select a row to draft a party statement. Save locally and review before sharing.
+4. **Import bank statement** accepts the statement layouts supported by the local parser. Review the account and each movement. Match an existing entry or choose a counter ledger, with optional charges included in the bank movement. For transfers, first post against the other bank, then match that same voucher from the second statement. Use a distinct ID only after independently confirming two identical movements. Each confirmation commits separately. Review unresolved movements in the reopened file. **Bank reconciliation** compares the entered closing balance with cleared entries through the selected date. Use manual clearance for verified opening balances. An Owner can unmatch an open-period clearance without reversing the voucher.
+5. **Cheques & advice** tracks received and issued cheques by bank and number. Register first, deposit on or after the due date, then match. A bounce reverses the voucher and restores matched bills. Export advice or a register as generic CSV. Check the required format independently before using a bank portal.
+6. **Record settlement** handles a single platform deposit or a normalized gateway or marketplace CSV. Create a separate Other assets clearing ledger first. Use the template below. Deductions must add up to gross less net. Fees, refunds and chargebacks debit Other expenses. Withholding and reserve balances debit Other assets. Confirm these classifications with your accountant. Record reserve releases separately. No provider-specific API is required.
+7. **Payment simulator** uses named users and test data. An Owner grants time-limited consent. One user creates a draft and a different Owner approves. Simulate confirmation, failure or timeout. Resolve unknown status without sending again. Revoke access to cancel drafts and approvals. The feed shows confirmed simulations. Export approved instructions for review only. No funds move and no real bank credentials are used.
+
+### Settlement CSV
+
+Use UTF-8 and one row per payout. Enter all amounts as positive INR, or zero for unused deductions. Give each payout a unique company-wide reference. Bank and Clearing are ledger names.
+
+```csv
+Platform,Reference,Date,Bank,Clearing,Gross,Fees,Refunds,Withholding,Chargebacks,Reserve,Net
+Shop,S-001,01/04/2026,Bank,Gateway,100,2,3,4,5,6,80
+```

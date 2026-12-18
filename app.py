@@ -1,10 +1,11 @@
 """Native Lakeside desktop client. No browser, listener or local web service."""
 
 from pathlib import Path
-import sys, queue, threading, tempfile
+import os, sys, queue, threading, tempfile
 from tkinter import filedialog, messagebox, simpledialog
 from widgets import *
 import tally, engine as e
+import updates
 from engine import DB
 from statement import display_date, balance_summary
 
@@ -76,7 +77,7 @@ class Desktop(ReviewTools, Accounting):
             tab = button(top, name, lambda n=name: self.switch(n))
             tab.pack(side="left", padx=3)
             self.tabs[name] = tab
-        label(top, "2.9.0", 12, MUTED).pack(side="right", padx=22)
+        self.updates = updates.Updates(self, top)
         self.badge = label(top, "Checking Tally…", 13, TEAL, True, cursor="hand2")
         self.badge.bind("<Button-1>", lambda _: self.idle_call(self.setup))
         line(root)
@@ -1475,6 +1476,10 @@ class Desktop(ReviewTools, Accounting):
 
 
 def main():
+    if "--verify-build" in sys.argv:
+        return updates.verify_build()
+    if updates.redirect():
+        return
     if "--reconcile" in sys.argv:
         import reconcile
 
@@ -1500,6 +1505,16 @@ def main():
                 archive, Path(home) / "restored.lakeside", "smoke backup test"
             )
             for action in (
+                gui.local.directory,
+                gui.local.invoice,
+                gui.local.ageing,
+                gui.local.cheques,
+                gui.local.settlement,
+                gui.local.settlements,
+                gui.local.simulator,
+                gui.local.reconciliation,
+                gui.local.bank_import,
+                lambda: gui.local.review_bank("Bank", e.parse_file(SAMPLE)["rows"]),
                 gui.local.match,
                 gui.local.access,
                 gui.local.history,
@@ -1568,6 +1583,9 @@ def main():
             Path(sys.argv[sys.argv.index("--smoke") + 1]).write_text("OK")
         return
     gui = Desktop(root, e.Journal())
+    root.after_idle(updates.ready)
+    if "--updated" in sys.argv and os.getenv("LAKESIDE_TEST_UPDATE"):
+        root.after(500, root.destroy)
     root.mainloop()
 
 

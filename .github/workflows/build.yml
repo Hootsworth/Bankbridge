@@ -53,6 +53,14 @@ jobs:
           else
             tar -czf Lakeside-${{ matrix.platform }}.tar.gz Lakeside README.md LICENSE ROADMAP.md BOOKS.md
           fi
+          cd ..
+          if [[ "$RUNNER_OS" = Linux ]]; then
+            xvfb-run -a python smoke_update.py dist/Lakeside-*.tar.gz
+          elif [[ "$RUNNER_OS" = Windows ]]; then
+            python smoke_update.py dist/Lakeside-Windows-x64.zip
+          else
+            python smoke_update.py dist/Lakeside-*.tar.gz
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: Lakeside-${{ matrix.platform }}

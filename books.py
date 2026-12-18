@@ -164,10 +164,14 @@ def _record(db, ref, day, memo, lines, reversal=None):
         "Reversal" if reversal else "Voucher",
         f"{day} · {ref} · {memo}" + (f" · reverses {reversal}" if reversal else ""),
     )
-    return db.execute(
+    seq = db.execute(
         "INSERT INTO journal(ref,day,memo,lines,reversal) VALUES(?,?,?,?,?)",
         (ref, day, memo, payload, reversal),
     ).lastrowid
+    import commerce
+
+    commerce.terms(db, seq, lines, reversal)
+    return seq
 
 
 def post(path, entries):
@@ -197,6 +201,15 @@ def reverse(path, original, ref, day, reason):
         seq = db.execute("SELECT seq FROM journal WHERE ref=?", (original,)).fetchone()[
             0
         ]
+        import commerce
+
+        if (
+            commerce.available(db)
+            and db.execute("SELECT 1 FROM instruments WHERE seq=?", (seq,)).fetchone()
+        ):
+            raise ValueError(
+                "Use Bounce in Cheques to reverse this instrument and reopen its bills."
+            )
         if db.execute("SELECT 1 FROM years WHERE seq=?", (seq,)).fetchone():
             raise ValueError(
                 "Year-end transfers are final. Post an adjustment in the open year."
