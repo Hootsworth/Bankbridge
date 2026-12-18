@@ -75,3 +75,4 @@ main>*,section>*,.platforms>*{min-width:0}
 @media(max-width:640px){.tabs{display:flex;justify-content:space-between}.tabs button{padding:8px 5px}}
 @media(max-width:640px){.tabs{flex-wrap:wrap;justify-content:start;gap:2px}.tabs button{font-size:12px}}
 .tabs{flex-wrap:wrap}
+#example button{margin-top:14px;border:1px solid currentColor;background:transparent;border-radius:5px;color:inherit;padding:7px 12px;cursor:pointer;font:inherit}

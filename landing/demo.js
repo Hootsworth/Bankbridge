@@ -1,6 +1,7 @@
 const views=[
  [['Bank','Debit','Credit'],['Opening capital','₹50,000','—'],['Customer receipt','₹8,000','—'],['Studio rent','—','₹3,000'],['Closing balance','₹55,000','—']],
  [['Customer bill','INR'],['Invoice','₹12,000'],['Receipt matched','₹8,000'],['Outstanding','₹4,000']],
+ [['Reconciliation','INR'],['Book balance','₹55,000'],['Uncleared rent cheque','−₹3,000'],['Statement balance','₹58,000'],['Unexplained difference','₹0']],
  [['Ledger','Debit','Credit'],['Bank','₹55,000','—'],['Receivables','₹4,000','—'],['Rent','₹3,000','—'],['Capital','—','₹50,000'],['Sales','—','₹12,000'],['Total','₹62,000','₹62,000']],
  [['Ledger','INR'],['Sales','₹12,000'],['Rent expense','₹3,000'],['Net profit','₹9,000']],
  [['Assets','INR'],['Bank','₹55,000'],['Receivables','₹4,000'],['Total assets','₹59,000'],['Liabilities','₹0'],['Capital + earnings','₹59,000']]
@@ -13,7 +14,20 @@ function show(index){
   const row=table.insertRow()
   line.forEach(value=>{const cell=document.createElement(i?'td':'th');cell.textContent=value;row.append(cell)})
  })
- document.querySelector('#example').replaceChildren(table)
+ const region=document.querySelector('#example')
+ region.replaceChildren(table)
+ if(index===2){
+  const toggle=document.createElement('button')
+  toggle.type='button'
+  toggle.textContent='Clear rent cheque'
+  toggle.onclick=()=>{
+   const cleared=toggle.textContent==='Clear rent cheque'
+   table.rows[2].cells[1].textContent=cleared?'₹0':'−₹3,000'
+   table.rows[3].cells[1].textContent=cleared?'₹55,000':'₹58,000'
+   toggle.textContent=cleared?'Show pending cheque':'Clear rent cheque'
+  }
+  region.append(toggle)
+ }
 }
 buttons.forEach((b,i)=>b.onclick=()=>show(i))
 show(0)
