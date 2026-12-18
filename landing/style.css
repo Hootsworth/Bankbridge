@@ -74,3 +74,4 @@ main>*,section>*,.platforms>*{min-width:0}
 @media(max-width:640px){.tabs button{padding:8px 9px}}
 @media(max-width:640px){.tabs{display:flex;justify-content:space-between}.tabs button{padding:8px 5px}}
 @media(max-width:640px){.tabs{flex-wrap:wrap;justify-content:start;gap:2px}.tabs button{font-size:12px}}
+.tabs{flex-wrap:wrap}

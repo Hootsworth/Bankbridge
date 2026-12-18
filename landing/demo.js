@@ -1,5 +1,6 @@
 const views=[
  [['Bank','Debit','Credit'],['Opening capital','₹50,000','—'],['Customer receipt','₹8,000','—'],['Studio rent','—','₹3,000'],['Closing balance','₹55,000','—']],
+ [['Customer bill','INR'],['Invoice','₹12,000'],['Receipt matched','₹8,000'],['Outstanding','₹4,000']],
  [['Ledger','Debit','Credit'],['Bank','₹55,000','—'],['Receivables','₹4,000','—'],['Rent','₹3,000','—'],['Capital','—','₹50,000'],['Sales','—','₹12,000'],['Total','₹62,000','₹62,000']],
  [['Ledger','INR'],['Sales','₹12,000'],['Rent expense','₹3,000'],['Net profit','₹9,000']],
  [['Assets','INR'],['Bank','₹55,000'],['Receivables','₹4,000'],['Total assets','₹59,000'],['Liabilities','₹0'],['Capital + earnings','₹59,000']]
