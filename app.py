@@ -76,7 +76,7 @@ class Desktop(ReviewTools, Accounting):
             tab = button(top, name, lambda n=name: self.switch(n))
             tab.pack(side="left", padx=3)
             self.tabs[name] = tab
-        label(top, "2.6.0", 12, MUTED).pack(side="right", padx=22)
+        label(top, "2.9.0", 12, MUTED).pack(side="right", padx=22)
         self.badge = label(top, "Checking Tally…", 13, TEAL, True, cursor="hand2")
         self.badge.bind("<Button-1>", lambda _: self.idle_call(self.setup))
         line(root)
@@ -1492,6 +1492,23 @@ def main():
             setup(localfile, "Demo", "2026-04-01")
             gui.switch("Books")
             gui.local.show(localfile, period=("2026-04-01", "2027-03-31"))
+            import controls
+
+            archive = Path(home) / "demo.lsbak"
+            controls.backup(localfile, archive, "smoke backup test")
+            controls.restore(
+                archive, Path(home) / "restored.lakeside", "smoke backup test"
+            )
+            for action in (
+                gui.local.match,
+                gui.local.access,
+                gui.local.history,
+                gui.local.lock_period,
+                lambda: gui.local.history(True),
+            ):
+                action()
+                root.update()
+                root.grab_current().destroy()
             gui.local.voucher()
             root.update()
             root.grab_current().destroy()

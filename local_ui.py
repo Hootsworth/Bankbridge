@@ -1,6 +1,10 @@
 """The local workspace never posts to Tally."""
 
 import csv
+from tkinter import simpledialog
+from book_tools import BookTools
+import controls as ctl
+import sqlite3
 from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -11,6 +15,7 @@ from import_help import guide, failures, local_csv
 
 VIEWS = (
     "Day book",
+    "Outstanding",
     "Ledgers",
     "Ledger statement",
     "Cash book",
@@ -38,11 +43,18 @@ def field(parent, title, initial="", values=None, width=22):
 def checked(d, fn):
     try:
         return fn()
+    except sqlite3.OperationalError as ex:
+        hint = (
+            "Close other windows using this company, then retry."
+            if "locked" in str(ex)
+            else "Check free space and write permissions, then retry."
+        )
+        messagebox.showerror("Company unavailable", f"{ex}. {hint}", parent=d)
     except Exception as ex:
         messagebox.showerror("Check your entry", str(ex), parent=d)
 
 
-class BooksView(tk.Frame):
+class BooksView(BookTools, tk.Frame):
     def __init__(self, root):
         super().__init__(root, bg=BG)
         self.root = root
@@ -53,6 +65,8 @@ class BooksView(tk.Frame):
             w.destroy()
 
     def home(self):
+        if getattr(self, "path", None):
+            ctl.logout(self.path)
         self.path = None
         self.clear()
         panel = frame(self, BG)
@@ -85,6 +99,9 @@ class BooksView(tk.Frame):
             side="left", padx=(0, 10)
         )
         button(controls, "Open company…", self.open_book).pack(side="left")
+        button(
+            controls, "Restore backup…", lambda: checked(self.root, self.restore_book)
+        ).pack(side="left", padx=10)
         label(
             panel, "Already using TallyPrime? Use Tally Connect for imports.", 13, MUTED
         ).pack(anchor="w")
@@ -141,6 +158,18 @@ class BooksView(tk.Frame):
         )
         if path:
             try:
+                try:
+                    with b.transaction(path) as db:
+                        legacy = db.execute("PRAGMA user_version").fetchone()[0] == 1
+                except ctl.SignInRequired:
+                    legacy = False
+                if legacy and not messagebox.askyesno(
+                    "Upgrade company file",
+                    f"{Path(path).name} needs an upgrade to Books 2.9. Earlier versions cannot open the upgraded file. Keep a separate copy of the closed original before continuing.\n\nUpgrade this file now?",
+                    parent=self.root,
+                    default="no",
+                ):
+                    return
                 self.show(path)
             except Exception as exc:
                 messagebox.showerror(
@@ -150,7 +179,31 @@ class BooksView(tk.Frame):
                 )
 
     def show(self, path, view="Day book", period=None, selected=None):
-        company, start, closed, groups, accounts = lb.chart(path)
+        while True:
+            try:
+                company, start, closed, groups, accounts = lb.chart(path)
+                break
+            except ctl.SignInRequired as ex:
+                if self.path and Path(path).resolve() == Path(self.path).resolve():
+                    self.home()
+                name = simpledialog.askstring(
+                    "Sign in", f"{Path(path).name} · Username", parent=self.root
+                )
+                if name is None:
+                    return
+                secret = simpledialog.askstring(
+                    "Sign in", f"Password for {name}", parent=self.root, show="*"
+                )
+                if secret is None:
+                    return
+                try:
+                    ctl.login(path, name, secret)
+                except (ValueError, ctl.SignInRequired) as err:
+                    messagebox.showerror("Sign in failed", str(err), parent=self.root)
+        if self.path and Path(path).resolve() != Path(self.path).resolve():
+            ctl.logout(self.path)
+        with b.transaction(path) as db:
+            actor, self.role = db.execute("SELECT actor(),role()").fetchone()
         if not period:
             today = max(start, date.today().isoformat())
             first, last = lb.year(date.fromisoformat(today))
@@ -165,31 +218,46 @@ class BooksView(tk.Frame):
         self.company = company
         head = frame(self, BG)
         head.pack(fill="x")
-        button(head, "New voucher", self.voucher, True).pack(side="right")
-        menu_button(
-            head,
-            "Company",
-            [
-                ("New company", self.create),
-                ("Open company…", self.open_book),
-                ("Close company", self.home),
-            ],
-        ).pack(side="right", padx=8)
-        menu_button(
-            head,
-            "Manage",
-            [
+        company_menu = [
+            ("New company", self.create),
+            ("Open company…", self.open_book),
+            ("Restore backup…", self.restore_book),
+        ]
+        if self.role == "Owner":
+            company_menu.extend(
+                [
+                    ("Back up…", self.tools_backup),
+                    ("Company access", self.access),
+                    ("Period lock", self.lock_period),
+                    ("Close year…", lambda: self.tools_backup(True)),
+                ]
+            )
+        company_menu.extend(
+            [("Audit history", self.history), ("Close company", self.home)]
+        )
+        manage = [
+            ("Payment history", lambda: self.history(True)),
+            ("Export current report…", self.export),
+        ]
+        if self.role != "Viewer":
+            button(head, "New voucher", self.voucher, True).pack(side="right")
+            manage[:0] = [
                 ("Add ledger", self.add_account),
                 ("Add subgroup", lambda: self.add_account(True)),
                 ("Opening balances", lambda: self.voucher("Opening")),
                 ("Import vouchers…", self.import_csv),
-                ("Export current report…", self.export),
-            ],
-        ).pack(side="right")
+                ("Match payments", self.match),
+            ]
+        menu_button(
+            head, "Company", company_menu, lambda fn: checked(self.root, fn)
+        ).pack(side="right", padx=8)
+        menu_button(head, "Manage", manage, lambda fn: checked(self.root, fn)).pack(
+            side="right"
+        )
         label(head, company, 25, bold=True).pack(side="left")
         label(
             self,
-            f"Local file   /   {path}"
+            f"{actor} · {self.role}   /   {path}"
             + (f"    ·    Locked through {closed}" if closed else ""),
             13,
             MUTED,
@@ -284,7 +352,11 @@ class BooksView(tk.Frame):
         if not self.rows:
             label(
                 self.area,
-                "No entries for these dates. Choose New voucher or change the period.",
+                (
+                    "No open bills or credits as of this date."
+                    if self.view.get() == "Outstanding"
+                    else "No entries for these dates. Try a different period."
+                ),
                 15,
                 MUTED,
             ).place(relx=0.5, rely=0.5, anchor="center")

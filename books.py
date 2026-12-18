@@ -1,6 +1,7 @@
 """Standalone INR books. No imports from the Tally integration."""
 
 import argparse
+import controls as ctl
 from contextlib import contextmanager, closing
 from datetime import date
 import json
@@ -29,8 +30,13 @@ def key(value):
 
 
 def iso(value):
-    if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
-        raise ValueError("Use YYYY-MM-DD")
+    try:
+        if date.fromisoformat(value).isoformat() != value:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"{value!r} is not a valid calendar date. Use YYYY-MM-DD, for example 2025-04-01."
+        ) from None
     return value
 
 
@@ -77,16 +83,26 @@ def create(path, company, start):
 
 
 @contextmanager
-def transaction(path, write=False):
+def transaction(path, write=False, *, owner=False):
     uri = Path(path).resolve().as_uri() + ("?mode=rw" if write else "?mode=ro")
     with closing(sqlite3.connect(uri, uri=True)) as db, db:
+        db.execute("PRAGMA trusted_schema=OFF")
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        if (
-            db.execute("PRAGMA application_id").fetchone()[0] != APP_ID
-            or db.execute("PRAGMA user_version").fetchone()[0] != 1
-        ):
-            raise ValueError("Expected a standalone Lakeside book, schema 1.")
+        if db.execute("PRAGMA application_id").fetchone()[0] != APP_ID or db.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0] not in (1, 2):
+            raise ValueError(
+                "Choose a Lakeside company file (schema 1 or 2). For an encrypted archive use Restore backup."
+            )
+        if write and db.execute("PRAGMA user_version").fetchone()[0] == 1:
+            ctl.upgrade(db)
+        if db.execute("PRAGMA user_version").fetchone()[0] == 2:
+            ctl.authorize(
+                db,
+                path,
+                "owner" if owner else "write" if write else "read",
+            )
         yield db
 
 
@@ -94,6 +110,7 @@ def account(path, name, category):
     if category not in GROUPS:
         raise ValueError("Unknown account category")
     with transaction(path, True) as db:
+        ctl.audit(db, "Ledger", f"{name} · {category}")
         db.execute(
             "INSERT INTO accounts VALUES(?,?,?)", (key(name), label(name), category)
         )
@@ -110,7 +127,8 @@ def valid_date(db, day):
 
 
 def lock(path, through):
-    with transaction(path, True) as db:
+    with transaction(path, True, owner=True) as db:
+        ctl.audit(db, "Lock", through)
         valid_date(db, through)
         db.execute("UPDATE company SET closed=?", (through,))
 
@@ -141,6 +159,11 @@ def _record(db, ref, day, memo, lines, reversal=None):
     missing = {code for code, _ in lines} - codes
     if missing:
         raise ValueError("Unknown account: " + ", ".join(sorted(missing)))
+    ctl.audit(
+        db,
+        "Reversal" if reversal else "Voucher",
+        f"{day} · {ref} · {memo}" + (f" · reverses {reversal}" if reversal else ""),
+    )
     return db.execute(
         "INSERT INTO journal(ref,day,memo,lines,reversal) VALUES(?,?,?,?,?)",
         (ref, day, memo, payload, reversal),
@@ -171,6 +194,20 @@ def reverse(path, original, ref, day, reason):
         ).fetchone()
         if not row or row[2] or iso(day) < row[0]:
             raise ValueError("Choose an original entry on or before the reversal date.")
+        seq = db.execute("SELECT seq FROM journal WHERE ref=?", (original,)).fetchone()[
+            0
+        ]
+        if db.execute("SELECT 1 FROM years WHERE seq=?", (seq,)).fetchone():
+            raise ValueError(
+                "Year-end transfers are final. Post an adjustment in the open year."
+            )
+        if db.execute(
+            "SELECT 1 FROM allocations WHERE bill=? OR payment=? GROUP BY code HAVING sum(amount)<>0 OR max(day)>?",
+            (seq, seq, day),
+        ).fetchone():
+            raise ValueError(
+                f"Undo allocations for {original} first and reverse on or after the undo date."
+            )
         lines = [(code, -n) for code, n in json.loads(row[1])]
         return _record(db, ref, day, reason, lines, original)
 
@@ -186,6 +223,10 @@ def report(path, through):
         }
         totals = {code: 0 for code in accounts}
         journal = []
+        transfers = set()
+        if db.execute("PRAGMA user_version").fetchone()[0] == 2:
+            transfers = {r[0] for r in db.execute("SELECT seq FROM years")}
+        movements = {g: 0 for g in GROUPS}
         for seq, ref, dt, memo, raw, rev, stamp in db.execute(
             "SELECT * FROM journal WHERE day<=? ORDER BY day,seq", (through,)
         ):
@@ -194,6 +235,8 @@ def report(path, through):
                 raise ValueError(f"Damaged entry {seq}")
             for code, n in lines:
                 totals[code] += n
+                if seq not in transfers:
+                    movements[accounts[code][1]] += n
             journal.append(
                 dict(
                     sequence=seq,
@@ -230,9 +273,9 @@ def report(path, through):
             through=through,
             locked_through=closed,
             trial_balance=trial,
-            income=rupees(-groups["income"]),
-            expenses=rupees(groups["expense"]),
-            profit_since_start=rupees(profit),
+            income=rupees(-movements["income"]),
+            expenses=rupees(movements["expense"]),
+            profit_since_start=rupees(-movements["income"] - movements["expense"]),
             assets=rupees(groups["asset"]),
             liabilities=rupees(-groups["liability"]),
             equity_including_profit=rupees(-groups["equity"] + profit),

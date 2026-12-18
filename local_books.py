@@ -75,8 +75,17 @@ def prepare(db):
 
 
 def chart(path):
-    with b.transaction(path, True) as db:
-        prepare(db)
+    with b.transaction(path) as db:
+        ready = (
+            db.execute("PRAGMA user_version").fetchone()[0] == 2
+            and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='membership'"
+            ).fetchone()
+        )
+    if not ready:
+        with b.transaction(path, True) as db:
+            prepare(db)
+    with b.transaction(path) as db:
         groups = {
             n: (p, c)
             for n, p, c in db.execute("SELECT * FROM account_groups ORDER BY name")
@@ -104,6 +113,7 @@ def insert_account(db, name, group):
     db.execute(
         "INSERT INTO accounts VALUES(?,?,?)", (b.key(name), b.label(name), category[0])
     )
+    b.ctl.audit(db, "Ledger", f"{name} · {group}")
     db.execute("INSERT INTO membership VALUES(?,?)", (b.key(name), group))
 
 
@@ -119,6 +129,7 @@ def add(path, name, parent, subgroup=False):
             raise ValueError(f"Group ‘{name}’ already exists.")
         if parent not in groups:
             raise ValueError("Choose a parent group.")
+        b.ctl.audit(db, "Group", f"{name} · {parent}")
         db.execute(
             "INSERT INTO account_groups VALUES(?,?,?)",
             (b.label(name), parent, groups[parent]),
@@ -276,6 +287,26 @@ def statement(path, begin, end, view, ledger=""):
         raise ValueError(
             f"Use a period ending on or after {start}, with From no later than To."
         )
+    if view == "Outstanding":
+        with b.transaction(path) as db:
+            items = b.ctl.outstanding(db, end)
+        rows = [
+            (
+                name,
+                group,
+                ref,
+                dt,
+                kind,
+                (date.fromisoformat(end) - date.fromisoformat(dt)).days,
+                b.rupees(n),
+            )
+            for name, group, ref, dt, kind, n in items.values()
+        ]
+        return (
+            ["Ledger", "Group", "Reference", "Date", "Type", "Days", "Balance"],
+            rows,
+            f"As at {end}   ·   Age from voucher date   ·   Manage → Match payments",
+        )
     if view == "Cash book":
         chosen = {n for n, g in accounts.items() if root(g, groups) == "Cash in hand"}
     elif view == "Bank book":
@@ -296,6 +327,8 @@ def statement(path, begin, end, view, ledger=""):
             "SELECT seq,day,ref,memo,lines,kind,reversal FROM journal LEFT JOIN voucher_kind USING(seq) WHERE day<=? ORDER BY day,seq",
             (end,),
         ):
+            if kind == "Year close" and view == "Profit & loss":
+                continue
             lines = json.loads(raw)
             if sum(n for _, n in lines):
                 raise ValueError(
