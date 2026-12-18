@@ -181,7 +181,14 @@ def invoice(path, kind, ref, dt, party, ledger, gross, discount, fee, rounding, 
         net = base - off + extra + adj
         sign = 1 if kind in ("Sales", "Debit Note") else -1
         detail = f"{memo} · gross {gross}, discount {discount or 0}, fee {fee or 0}, rounding {rounding or 0}"
-        post(db, ref, dt, detail, kind, [(party, sign * net), (ledger, -sign * net)])
+        import documents
+
+        documents.prepare(db)
+        documents.free(db, ref)
+        seq = post(
+            db, ref, dt, detail, kind, [(party, sign * net), (ledger, -sign * net)]
+        )
+        documents.save(db, kind, b.label(ref), dt, party, detail, 1000, net, seq=seq)
         return net
 
 

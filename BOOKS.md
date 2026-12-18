@@ -1,4 +1,4 @@
-# Lakeside Books 3.6
+# Lakeside Books 3.9
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
 
@@ -113,3 +113,32 @@ Use UTF-8 and one row per payout. Enter all amounts as positive INR, or zero for
 Platform,Reference,Date,Bank,Clearing,Gross,Fees,Refunds,Withholding,Chargebacks,Reserve,Net
 Shop,S-001,01/04/2026,Bank,Gateway,100,2,3,4,5,6,80
 ```
+
+
+## 3.7 · Migrate a company
+
+Choose **Books → Migrate** on the start screen. Use **Save templates** to create a sample folder and **CSV format** to check the group names. Replace the example rows with your exported data. This accepts normalized UTF-8 CSV files, with exact headings and quoted text where fields contain commas. Raw Tally backups and arbitrary XML exports need conversion first. Use new copies and keep your source books.
+
+| File | Columns | Meaning |
+|---|---|---|
+| ledgers.csv | Ledger,Group,ClosingDr,ClosingCr | One row per ledger, using a built-in group. Put the expected closing balance on one side. Use 0 on one side for nil. Include every ledger you want in the new company. |
+| vouchers.csv | Date,Type,Reference,Narration,Ledger,Dr/Cr,Amount | Use DD/MM/YYYY and one positive INR amount per row. Repeat the unique voucher reference across its balanced lines. |
+| matches.csv (optional) | Date,Party,Bill,Payment,Amount | Use bill and payment voucher references for the same party. Enter in date order and combine multiple matches of the same pair on the same date. |
+
+**Opening only** takes Opening vouchers on the start date. Use one reference per opening bill or advance. **Full history** includes openings and regular vouchers. Unsupported types block the batch and are listed by reference in a saveable issue report. Each file is limited to 16 MB and the voucher file to 50,000 data rows.
+
+Check the staged counts, ledger and bank balances and open items against your source reports. Missing matches can leave the correct net balance but incorrect individual bills. Only create the new company after reviewing the preview. Source files stay untouched. Clearance history, old invoice PDFs, tax details and custom subgroups are outside this import.
+
+## 3.8 · Orders and fulfilment
+
+Choose **Trade & banking → Documents → New document**. Each document covers one item or service, with up to three decimal places in quantity and a total in whole paise. Use separate references for additional items. Convert a quotation, estimate or pro forma to an order or start directly with a sales or purchase order. Use a Customer for sales and a Supplier for purchases.
+
+Open the order to **Deliver** or **Receive**. For example, deliver 3 and then 7 units, then invoice 3, 4 and 3 units. Cancelling the last invoice restores 3 delivered units to bill. Cancellation preserves the original and reverses the accounting voucher. Undo payment matches and cancel dependent documents first. Use **Return** on an order invoice for a credit or debit note. Match that note under Manage. A return does not automatically create a replacement order.
+
+Only invoices and financial returns affect balances. Documents do not track stock or issue statutory GST invoices. Use chronological dates for each order.
+
+## 3.9 · Design and export
+
+Owners choose **Documents → Design** to preview a palette, Indian or international grouping, English or English plus Hindi labels, a footer, and QR, Code 128 or no identifier. QR contains document details. Code 128 encodes an ASCII reference of up to 36 characters. The bundled Noto Sans Devanagari font is distributed under the SIL Open Font License in static/OFL.txt.
+
+New documents and invoices issued in the Trade & banking invoice form retain their original PDF in the company file. Earlier vouchers, imported entries and ordinary journal postings do not acquire retroactive PDFs. **Open to print** saves a PDF and opens the system viewer. **Email draft** saves an unsent .eml with the PDF attached. Review it and add a recipient in your mail client. Anyone with file access can read these documents. Keep exports private.

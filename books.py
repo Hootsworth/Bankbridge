@@ -154,6 +154,15 @@ def _record(db, ref, day, memo, lines, reversal=None):
                 f"Reference {ref} already belongs to voucher {prior[0]} dated {prior[1]}. Review the original or use a unique reference."
             )
         return prior[0]
+    import documents
+
+    if (
+        documents.exists(db)
+        and db.execute("SELECT 1 FROM documents WHERE code=?", (ref,)).fetchone()
+    ):
+        raise ValueError(
+            f"Reference {ref} already belongs to a document. Choose another reference."
+        )
     valid_date(db, day)
     codes = {row[0] for row in db.execute("SELECT code FROM accounts")}
     missing = {code for code, _ in lines} - codes
@@ -201,7 +210,15 @@ def reverse(path, original, ref, day, reason):
         seq = db.execute("SELECT seq FROM journal WHERE ref=?", (original,)).fetchone()[
             0
         ]
-        import commerce
+        import commerce, documents
+
+        if (
+            documents.exists(db)
+            and db.execute("SELECT 1 FROM documents WHERE seq=?", (seq,)).fetchone()
+        ):
+            raise ValueError(
+                "Use Documents → Cancel to reverse this invoice and restore its order quantity."
+            )
 
         if (
             commerce.available(db)

@@ -23,6 +23,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 9cf1ee2f9c37426d167669880cfe19f15ed1ff4c
+          path: previous
+          persist-credentials: false
+          sparse-checkout: updates.py
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -33,7 +40,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          args=(--windowed --name Lakeside --add-data "static/sample.xlsx:static" --add-data "build/Lakeside.png:static" --exclude-module PIL)
+          args=(--windowed --name Lakeside --add-data "static/sample.xlsx:static" --add-data "build/Lakeside.png:static" --add-data "static/NotoSansDevanagari.ttf:static" --add-data "static/OFL.txt:static" --collect-all fontTools.ttLib.tables --collect-data fpdf --collect-data barcode)
           if [[ "$RUNNER_OS" = Windows ]]; then
             python -m PyInstaller "${args[@]}" --onefile --icon build/Lakeside.ico app.py
             python smoke.py dist/Lakeside.exe

@@ -18,3 +18,20 @@ with tempfile.TemporaryDirectory() as home, patch.dict(
     child = updates.activate(folder)
     assert (updates.ROOT / "active").read_text() == folder.name
     assert child.wait(timeout=60) == 0
+
+# 3.6 was the first installed updater. Exercise it against this exact archive.
+import importlib.util
+
+spec = importlib.util.spec_from_file_location("previous_updater", "previous/updates.py")
+old = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(old)
+assert old.VERSION == "3.6.0"
+with tempfile.TemporaryDirectory() as home, patch.dict(
+    os.environ, BANKBRIDGE_HOME=home, LAKESIDE_TEST_UPDATE="1"
+):
+    old.ROOT = Path(home) / "updates"
+    with patch.object(old, "fetch", lambda url: archive.open("rb")):
+        folder = old.stage((updates.VERSION, "local", digest, archive.stat().st_size))
+    child = old.activate(folder)
+    assert (old.ROOT / "active").read_text() == folder.name
+    assert child.wait(timeout=60) == 0

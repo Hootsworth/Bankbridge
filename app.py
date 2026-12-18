@@ -1495,6 +1495,24 @@ def main():
 
             localfile = Path(home) / "demo.lakeside"
             setup(localfile, "Demo", "2026-04-01")
+            import documents
+
+            documents.design(
+                localfile, "Lake", "Indian", "English + Hindi", "QR", "Thank you"
+            )
+            documents.new(
+                localfile,
+                "Sales order",
+                "S1",
+                "2026-04-01",
+                "Receivables",
+                "Sample",
+                "3",
+                "50",
+            )
+            documents.design(
+                localfile, "Clay", "International", "English", "Barcode", "Thank you"
+            )
             gui.switch("Books")
             gui.local.show(localfile, period=("2026-04-01", "2027-03-31"))
             import controls
@@ -1505,6 +1523,8 @@ def main():
                 archive, Path(home) / "restored.lakeside", "smoke backup test"
             )
             for action in (
+                gui.local.documents,
+                gui.local.migrate,
                 gui.local.directory,
                 gui.local.invoice,
                 gui.local.ageing,

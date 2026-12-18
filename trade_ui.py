@@ -152,6 +152,7 @@ class Trade:
                     ("Payment simulator", self.simulator),
                 ]
             )
+        items.insert(0, ("Documents…", self.documents))
         menu_button(
             head, "Trade & banking", items, lambda fn: checked(self.root, fn)
         ).pack(side="right", padx=8)

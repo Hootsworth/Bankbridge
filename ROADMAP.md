@@ -6,7 +6,7 @@ Research baseline · 18 December 2026 · [Apache-2.0](LICENSE) · [Try the first
 
 **First customer.** An INR service firm with one company, one owner, a bookkeeper and an external accountant. Start with a month of non-tax sample transactions. Add an Indian GST-registered service firm, a distributor, a manufacturer and a multi-branch employer in that order. An accountant signs off on the scope actually tested for each pilot.
 
-**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. Desktop 3.6 includes standalone Books for INR companies, local journal and voucher CSV entry, opening balances, grouped ledgers and financial reports. A1–A7 and B3 have partial or prototype coverage including dated allocations, roles, locks, history, encrypted backups, restore and year close. Independent review, recovery codes and signed audit exports remain open. The broader acceptance tests below remain the target. Tally Connect is separate.
+**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. Desktop 3.9 includes standalone Books for INR companies, local journal and voucher CSV entry, opening balances, grouped ledgers and financial reports. A1–A7 and B3 have partial or prototype coverage including dated allocations, roles, locks, history, encrypted backups, restore and year close. Independent review, recovery codes and signed audit exports remain open. The broader acceptance tests below remain the target. Tally Connect is separate.
 
 ## How we measure replacement
 
@@ -48,6 +48,8 @@ References include [banking](https://help.tallysolutions.com/banking/), [reconci
 | B7 | Optional bank feeds and payment initiation through authorised providers, separate maker and approver, explicit consent and revocation | Simulate unknown payment status, duplicate callbacks and expired credentials. No blind resubmission. |
 
 ## Stage C · Run a business and migrate cleanly
+
+**3.7–3.9 prototype** · C1–C3 shipped together. The [Books guide](BOOKS.md) describes the normalized migration files, single-item order workflow and original PDF snapshots. Direct proprietary backup conversion, multi-item orders, stock movements, additional languages and statutory invoicing remain open.
 
 Compare [import formats](https://help.tallysolutions.com/import-data-from-xml-or-json/), [reports](https://help.tallysolutions.com/tally-prime/reports-in-tallyprime/working-with-reports/) and [cost centres](https://help.tallysolutions.com/cost-centres-in-tallyprime-faq/).
 

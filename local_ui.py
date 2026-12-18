@@ -4,6 +4,7 @@ import csv
 from tkinter import simpledialog
 from book_tools import BookTools
 from trade_ui import Trade
+from document_ui import Documents
 import controls as ctl
 import sqlite3
 from datetime import date
@@ -55,7 +56,7 @@ def checked(d, fn):
         messagebox.showerror("Check your entry", str(ex), parent=d)
 
 
-class BooksView(Trade, BookTools, tk.Frame):
+class BooksView(Documents, Trade, BookTools, tk.Frame):
     def __init__(self, root):
         super().__init__(root, bg=BG)
         self.root = root
@@ -103,6 +104,9 @@ class BooksView(Trade, BookTools, tk.Frame):
         button(
             controls, "Restore backup…", lambda: checked(self.root, self.restore_book)
         ).pack(side="left", padx=10)
+        button(controls, "Migrate…", lambda: checked(self.root, self.migrate)).pack(
+            side="left"
+        )
         label(
             panel, "Already using TallyPrime? Use Tally Connect for imports.", 13, MUTED
         ).pack(anchor="w")

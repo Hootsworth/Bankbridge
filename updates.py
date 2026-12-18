@@ -7,7 +7,7 @@ from tkinter import messagebox
 import certifi
 from engine import HOME
 
-VERSION = "3.6.0"
+VERSION = "3.9.0"
 ROOT = HOME / "updates"
 REPO = "Hootsworth/Bankbridge"
 LIMIT = 300 * 1024**2
@@ -145,12 +145,28 @@ def verify_build():
         (folder.parent / "version").write_text(VERSION)
 
 
+def cached_archive(info):
+    _, url, digest, size = info
+    ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
+    cache = ROOT / "download"
+    if cache.is_file() and not cache.is_symlink() and cache.stat().st_size == size:
+        with cache.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() == digest:
+                return cache
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        part = Path(tmp) / "partial"
+        with fetch(url) as stream:
+            download(stream, part, digest, size)
+        os.replace(part, cache)
+    return cache
+
+
 def stage(info):
     v, url, digest, size = info
     ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         tmp = Path(temp)
-        with fetch(url) as stream:
+        with cached_archive(info).open("rb") as stream:
             download(stream, tmp / "archive", digest, size)
         folder = tmp / "build"
         folder.mkdir()
@@ -175,13 +191,18 @@ def activate(folder):
     marker.unlink(missing_ok=True)
     proc = launch(executable(folder), "--updated")
     for _ in range(300):
+        if proc.poll() is not None:
+            break
         if marker.exists():
             with tempfile.NamedTemporaryFile(mode="w", dir=ROOT, delete=False) as f:
                 f.write(folder.name)
-            os.replace(f.name, ROOT / "active")
+            try:
+                os.replace(f.name, ROOT / "active")
+            except OSError:
+                proc.terminate()
+                Path(f.name).unlink(missing_ok=True)
+                raise
             return proc
-        if proc.poll() is not None:
-            break
         time.sleep(0.2)
     if proc.poll() is None:
         proc.terminate()
@@ -226,6 +247,7 @@ class Updates:
         self.queue = queue.Queue()
         self.running = False
         self.pending = None
+        self.installing = False
         self.off = ROOT / "manual"
         self.menu = menu_button(
             top,
@@ -278,7 +300,7 @@ class Updates:
         def worker():
             try:
                 info = latest()
-                result = stage(info) if info and FROZEN else None
+                result = cached_archive(info) if info and FROZEN else None
                 self.queue.put((manual, result, None, info))
             except Exception as exc:
                 self.queue.put((manual, None, str(exc), None))
@@ -292,7 +314,24 @@ class Updates:
         manual, result, error, info = self.queue.get()
         self.running = False
         self.menu.configure(text="v" + VERSION)
+        installing = self.installing
+        self.installing = False
+        if installing and result:
+            try:
+                activate(result)
+            except Exception as exc:
+                self.menu.configure(text="Retry update")
+                messagebox.showerror(
+                    "Restart failed",
+                    f"{exc}\nYour current app is still open. Retry from the version menu.",
+                    parent=self.root,
+                )
+                return
+            self.root.destroy()
+            return
         if error:
+            if installing:
+                self.pending = None
             if manual:
                 messagebox.showerror(
                     "Update unavailable",
@@ -301,7 +340,7 @@ class Updates:
                     parent=self.root,
                 )
         elif result:
-            self.pending = result
+            self.pending = info
             self.menu.configure(text="Update ready")
             self.restart()
         elif manual:
@@ -316,6 +355,8 @@ class Updates:
             )
 
     def restart(self):
+        if self.running:
+            return
         if not self.pending:
             return messagebox.showinfo(
                 "Updates",
@@ -326,9 +367,17 @@ class Updates:
             return
         if messagebox.askyesno(
             "Restart Lakeside",
-            f"Version {self.pending.name.split('-')[0]} is verified. Restart now? Unsaved reviews will close. Choose No to finish your work first.",
+            f"Version {self.pending[0]} is verified. Restart now? Unsaved reviews will close. Choose No to finish your work first.",
             parent=self.root,
             default="no",
         ):
-            activate(self.pending)
-            self.root.destroy()
+            self.running = self.installing = True
+            self.menu.configure(text="Preparing…")
+
+            def install():
+                try:
+                    self.queue.put((True, stage(self.pending), None, self.pending))
+                except Exception as exc:
+                    self.queue.put((True, None, str(exc), self.pending))
+
+            threading.Thread(target=install, daemon=True).start()

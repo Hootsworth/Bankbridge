@@ -4,3 +4,9 @@ defusedxml==0.7.1
 beautifulsoup4==4.13.5
 cryptography==48.0.1
 certifi==2026.11.20
+fpdf2==2.9.0
+uharfbuzz==0.57.0
+segno==1.6.6
+python-barcode==0.16.1
+fonttools==4.69.1
+Pillow==11.3.0
