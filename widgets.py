@@ -5,13 +5,13 @@ import tkinter as tk
 from tkinter import ttk
 from decimal import Decimal
 
-BG = "#F4F6F8"
+BG = "#F6F7F5"
 WHITE = "#FFFFFF"
-INK = "#162839"
+INK = "#182C3A"
 NAV = "#142537"
 MUTED = "#53677B"
 LINE = "#D9E1E7"
-BLUE = "#145BC0"
+BLUE = "#2452A4"
 TEAL = "#08735D"
 FONT = (
     "Segoe UI"
@@ -121,6 +121,27 @@ def theme(root):
         background=[("disabled", "#B5C4D7"), ("active", "#124D9E")],
         foreground=[("disabled", WHITE)],
     )
+    st.configure(
+        "Selected.TButton",
+        foreground=BLUE,
+        background="#E8EFFB",
+        bordercolor="#E8EFFB",
+        lightcolor="#E8EFFB",
+        darkcolor="#E8EFFB",
+    )
+    st.configure(
+        "TMenubutton",
+        padding=(12, 9),
+        background=WHITE,
+        foreground=INK,
+        font=font(13, True),
+        relief="flat",
+        borderwidth=0,
+    )
+    st.configure(
+        "Primary.TMenubutton", background=BLUE, foreground=WHITE, arrowcolor=WHITE
+    )
+    st.map("Primary.TMenubutton", background=[("active", "#183F83")])
     for name in ("TEntry", "TCombobox"):
         st.configure(
             name,
@@ -149,7 +170,7 @@ def theme(root):
         "Treeview.Heading",
         font=font(12, True),
         foreground=MUTED,
-        background="#EFF3F7",
+        background="#EAF0EF",
         relief="flat",
         padding=(6, 9),
     )
@@ -165,7 +186,24 @@ def table(parent, cols):
     outer.pack(fill="both", expand=True)
     tree = ttk.Treeview(outer, columns=[k for k, w in cols], show="headings", height=8)
     for k, w in cols:
-        a = "e" if k in ("Payment", "Receipt", "Amount") else "w"
+        a = (
+            "e"
+            if k
+            in (
+                "Payment",
+                "Receipt",
+                "Amount",
+                "Debit",
+                "Credit",
+                "Closing Cr",
+                "Closing Dr",
+                "INR",
+                "Balance",
+                "Opening",
+                "Closing",
+            )
+            else "w"
+        )
         tree.heading(k, text=k, anchor=a)
         tree.column(
             k,
@@ -197,6 +235,14 @@ def dialog(parent, title, w=560, h=420):
     d = tk.Toplevel(parent, bg=WHITE)
     d.title(title)
     d.transient(parent)
+    previous = parent.grab_current()
+    if previous:
+
+        def restore(event):
+            if event.widget == d and previous.winfo_exists():
+                previous.grab_set()
+
+        d.bind("<Destroy>", restore)
     d.grab_set()
     w = min(w, parent.winfo_screenwidth() - 50)
     h = min(h, parent.winfo_screenheight() - 85)
@@ -241,3 +287,14 @@ def report(parent, title, text, save=None):
     t.insert("end", text)
     t.config(state="disabled")
     return d
+
+
+def menu_button(parent, title, items, dispatch=lambda fn: fn(), primary=False):
+    b = ttk.Menubutton(
+        parent, text=title, style="Primary.TMenubutton" if primary else "TMenubutton"
+    )
+    menu = tk.Menu(b, tearoff=False, font=font(14))
+    for name, fn in items:
+        menu.add_command(label=name, command=lambda f=fn: dispatch(f))
+    b.config(menu=menu)
+    return b

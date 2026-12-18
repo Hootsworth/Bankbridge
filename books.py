@@ -1,4 +1,4 @@
-"""Experimental standalone INR books. No imports from the Tally integration."""
+"""Standalone INR books. No imports from the Tally integration."""
 
 import argparse
 from contextlib import contextmanager, closing
@@ -102,7 +102,11 @@ def account(path, name, category):
 def valid_date(db, day):
     start, closed = db.execute("SELECT start,closed FROM company").fetchone()
     if iso(day) < start or (closed and day <= closed):
-        raise ValueError("Date is before the start or in a locked period.")
+        raise ValueError(
+            f"{day} precedes the company start {start}."
+            if day < start
+            else f"{day} is locked through {closed}. Choose an open date."
+        )
 
 
 def lock(path, through):
@@ -128,7 +132,9 @@ def _record(db, ref, day, memo, lines, reversal=None):
     ).fetchone()
     if prior:
         if prior[1:] != (day, memo, payload, reversal):
-            raise ValueError("Reference already used for a different entry.")
+            raise ValueError(
+                f"Reference {ref} already belongs to voucher {prior[0]} dated {prior[1]}. Review the original or use a unique reference."
+            )
         return prior[0]
     valid_date(db, day)
     codes = {row[0] for row in db.execute("SELECT code FROM accounts")}

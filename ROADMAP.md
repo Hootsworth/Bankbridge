@@ -6,7 +6,7 @@ Research baseline · 18 December 2026 · [Apache-2.0](LICENSE) · [Try the first
 
 **First customer.** An INR service firm with one company, one owner, a bookkeeper and an external accountant. Start with a month of non-tax sample transactions. Add an Indian GST-registered service firm, a distributor, a manufacturer and a multi-branch employer in that order. An accountant signs off on the scope actually tested for each pilot.
 
-**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. The experimental [books.py](books.py) starts an independent journal. It has no desktop connection yet. Everything in the sequence below is proposed except the explicitly identified prototype work.
+**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. Desktop 2.6 now includes standalone Books for INR companies, local journal and voucher CSV entry, opening balances, grouped ledgers and financial reports. A1–A5 have partial or prototype coverage. The broader acceptance tests below remain the target. Tally Connect is separate.
 
 ## How we measure replacement
 

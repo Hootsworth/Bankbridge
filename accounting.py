@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from widgets import *
+from import_help import guide, failures
 import engine as e, registers as reg, routines, tally
 
 
@@ -51,16 +52,11 @@ class Accounting:
             if path:
                 Path(path).write_text(",".join(reg.FIELDS) + "\n", encoding="utf-8-sig")
 
-        def load():
+        def load(path):
             c = company.get().strip()
             k = kind.get()
             if not c:
                 return messagebox.showerror("Company", "Enter a company.", parent=d)
-            path = source or filedialog.askopenfilename(
-                parent=d, title="Open invoice register"
-            )
-            if not path:
-                return
             mapping = {t: w.get() for t, w in taxes.items()}
             use = bills.get()
             if use and k in ("Credit Note", "Debit Note"):
@@ -74,10 +70,13 @@ class Accounting:
                 lambda: reg.invoices(c, reg.read(path, k), mapping, use),
                 self.review_plans,
                 "Checking register…",
+                lambda ex: failures(self.root, path, ex),
             )
 
         button(p, "Save CSV template", template).pack(side="left")
-        button(p, "Open register", load, True).pack(side="right")
+        button(
+            p, "Open register", lambda: guide(d, "register", load, source), True
+        ).pack(side="right")
 
     def gst(self):
         d = dialog(self.root, "GST reconciliation", 660, 360)
@@ -91,16 +90,19 @@ class Accounting:
         ).pack(fill="x", pady=22)
 
         def compare(kind):
-            a = filedialog.askopenfilename(
-                parent=d, title="Select " + kind + " register from books"
+            guide(
+                d,
+                "gst",
+                lambda a: guide(
+                    d,
+                    "gst",
+                    lambda b: run(kind, a, b),
+                    role="Return · " + ("GSTR-1" if kind == "Sales" else "GSTR-2B"),
+                ),
+                role="Books · " + kind,
             )
-            if not a:
-                return
-            b = filedialog.askopenfilename(
-                parent=d, title="Select GSTR-1" if kind == "Sales" else "Select GSTR-2B"
-            )
-            if not b:
-                return
+
+        def run(kind, a, b):
             if Path(a).samefile(b):
                 return messagebox.showerror(
                     "GST", "Choose two different files.", parent=d
@@ -119,6 +121,7 @@ class Accounting:
                 lambda: reg.reconcile(reg.read(a, kind, True), reg.read(b, kind, True)),
                 done,
                 "Comparing invoices locally…",
+                lambda ex: failures(self.root, "GST comparison", ex),
             )
 
         button(p, "Sales / GSTR-1", lambda: compare("Sales")).pack(side="left")
@@ -514,7 +517,7 @@ class Accounting:
             d.destroy()
             self.pause.set(True)
             if op == "Bank statement":
-                self.load(f)
+                guide(self.root, "bank", self.load, f)
             else:
                 self.register(f)
 

@@ -127,9 +127,17 @@ def sheets(data):
                     )
 
                 sep = max([",", "\t", ";", "|"], key=score)
-                yield "Statement", csv.reader(
-                    io.StringIO(text), delimiter=sep, strict=True
-                ), None
+
+                def csv_rows():
+                    reader = csv.reader(io.StringIO(text), delimiter=sep, strict=True)
+                    try:
+                        yield from reader
+                    except csv.Error as exc:
+                        raise ValueError(
+                            f"CSV line {reader.line_num} · {exc}. Close double quotes around text and double any embedded quote."
+                        ) from exc
+
+                yield "Statement", csv_rows(), None
     except (
         InvalidFileException,
         zipfile.BadZipFile,

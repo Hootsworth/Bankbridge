@@ -1,16 +1,24 @@
 # Lakeside
 
-[Independent accounting roadmap](ROADMAP.md) · [Standalone Books developer preview](BOOKS.md) · [Apache-2.0 licence](LICENSE)
+[Independent accounting roadmap](ROADMAP.md) · [Books guide](BOOKS.md) · [Apache-2.0 licence](LICENSE)
 
-Lakeside is building an open-source, offline-first accounting system. The current desktop release works alongside TallyPrime. The standalone ledger is an early source-only experiment for fictional data.
+Lakeside is an offline-first accounting desktop app. Choose Books for independent INR ledgers or Tally Connect for the existing TallyPrime integration. They use separate stores. Opening a company never migrates or synchronises it automatically.
 
-## Lakeside Desktop 1.9.0
+## Lakeside Desktop 2.6.0
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 
 Lakeside is a native desktop application for Indian bank statements, invoice imports, GST comparison and recurring TallyPrime vouchers. It uses local rules and SQLite, with no browser, web server, AI model or cloud account.
 
-## New in 1.9
+## Getting started
+
+**Books** opens first. Create a company and save the private .lakeside file in a writable folder. Open Manage to add ledgers, subgroups, opening balances or local voucher CSVs. Enter vouchers with positive INR amounts on separate Dr and Cr lines. Pick a report and choose Year or enter From and To dates. Double-click a ledger to drill down. See the [Books guide](BOOKS.md) for the CSV layout and limitations.
+
+**Tally Connect** has Import, Review, Tools and Automation. Use Import for bank statements, sales, purchases or GST comparison. Review contains ledger rules, split allocations and templates. Tools contains connection settings, diagnostics and logs. CSV pickers display a worked example and offer a blank template. Save issue reports locally and keep them private. Existing bank auto-post preferences remain in effect for normal statement imports.
+
+**Before using real data** test with an example company. Back up the closed company file. Local books have no encryption, multi-user permissions or certified tax reporting. The two workspaces do not share ledgers, bank reconciliation or posting history. The application does not send local vouchers to Tally.
+
+## Tally Connect
 
 **Sales / Purchases** — Choose a company and one voucher type per file. Save the CSV template. Use Date, Invoice, Party, Ledger and Taxable as minimum columns. Enter separate CGST, SGST, IGST and Cess amounts as applicable, plus Total to cross-check. Positive amounts only, including Credit Note and Debit Note. Preserve invoice identifiers as text. For stock invoices include Item, Quantity, Unit and Rate. Discount is the line discount in rupees. Repeat party and invoice details with distinct Line values and line-level totals for multiple items. Use existing stock items with matching units. Avoid merged headings, formulas, summary rows, non-register tabs and custom voucher types.
 

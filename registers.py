@@ -6,6 +6,7 @@ from pathlib import Path
 import json, re, uuid
 from statement import clean, key, day, money
 from readers import sheets
+from openpyxl.utils import get_column_letter
 import tally
 from tally import add
 from engine import norm, BANKS, CASH
@@ -62,10 +63,31 @@ def positive(v):
 def parse_row(raw, epoch, kind, compare):
     get = lambda k: clean(raw.get(k))
     number = get("Invoice")
-    if not number or not get("Taxable"):
-        raise ValueError("Invoice number and taxable amount required")
-    dt = day(raw.get("Date"), epoch)
-    gst = gstin(get("GSTIN"))
+
+    def numeric(field):
+        try:
+            return money(get(field))
+        except (ValueError, ArithmeticError) as ex:
+            raise ValueError(
+                f"{field} = {get(field)!r}. Enter a number such as 1250.50, without a percent sign."
+            ) from ex
+
+    if not number:
+        raise ValueError("Invoice is blank. Enter the invoice number as text.")
+    if not get("Taxable"):
+        raise ValueError("Taxable is blank. Enter the value before taxes.")
+    try:
+        dt = day(raw.get("Date"), epoch)
+    except ValueError as exc:
+        raise ValueError(
+            f"Date = {get('Date')!r}. Use a valid DD/MM/YYYY date."
+        ) from exc
+    try:
+        gst = gstin(get("GSTIN"))
+    except ValueError as exc:
+        raise ValueError(
+            f"GSTIN ending {get('GSTIN')[-4:]!r}. {exc}. Verify against the party registration."
+        ) from exc
     if compare and not gst:
         raise ValueError("B2B comparison requires a GSTIN")
     if not compare and (
@@ -73,34 +95,77 @@ def parse_row(raw, epoch, kind, compare):
         or not get("Ledger")
         or norm(get("Party")) == norm(get("Ledger"))
     ):
-        raise ValueError("Enter distinct Party and Ledger names")
-    base = money(get("Taxable"))
-    taxes = [money(get(t)) for t in TAX]
+        raise ValueError(
+            "Party is blank. Enter the customer or supplier ledger."
+            if not get("Party")
+            else (
+                "Ledger is blank. Enter the sales or purchase account."
+                if not get("Ledger")
+                else "Ledger and Party are identical. Choose a separate sales or purchase ledger."
+            )
+        )
+    base = numeric("Taxable")
+    taxes = [numeric(t) for t in TAX]
     cg, sg, ig, _ = taxes
     if min([base, *taxes]) < 0 or (
         not compare and (not base or (ig and (cg or sg)) or cg != sg)
     ):
+        if base <= 0:
+            raise ValueError(
+                f"Taxable = {base}. Use positive amounts. Import notes separately."
+            )
+        if min(taxes) < 0:
+            raise ValueError(
+                f"{TAX[taxes.index(min(taxes))]} = {min(taxes)}. Use a positive tax amount."
+            )
+        if ig:
+            raise ValueError(
+                f"IGST = {ig} conflicts with CGST = {cg} and SGST = {sg}. Check which tax components apply."
+            )
         raise ValueError(
-            "Check tax components and positive amounts. Import notes separately."
+            f"CGST = {cg} but SGST = {sg}. Verify the split before importing."
         )
     total = base + sum(taxes)
     if compare and not get("Total") and not any(get(t) for t in TAX):
         raise ValueError("Include tax amounts or an invoice total for comparison")
-    if get("Total") and money(get("Total")) != total:
-        raise ValueError("Total must equal taxable value plus tax")
+    if get("Total") and numeric("Total") != total:
+        raise ValueError(
+            f"Total = {get('Total')!r}. Expected {total:.2f} from taxable value {base:.2f} plus taxes {sum(taxes):.2f}. Check for rounding or discounts."
+        )
     item = None
     if not compare and any(
         get(k) for k in ("Item", "Quantity", "Rate", "Unit", "Discount")
     ):
+        for field in ("Quantity", "Rate"):
+            try:
+                positive(get(field))
+            except (ValueError, ArithmeticError) as exc:
+                raise ValueError(
+                    f"{field} = {get(field)!r}. Enter a positive number with up to 6 decimal places."
+                ) from exc
         q, price = positive(get("Quantity")), positive(get("Rate"))
-        discount = money(get("Discount"))
+        discount = numeric("Discount")
         if (
             not get("Item")
             or not re.fullmatch(r"[\w.%-]+", get("Unit"))
             or discount < 0
             or (q * price - discount).quantize(D(".01"), rounding=ROUND_HALF_UP) != base
         ):
-            raise ValueError("Check item, unit and quantity × rate less discount")
+            if not get("Item"):
+                raise ValueError(
+                    "Item is blank. Enter a stock item or remove all item fields."
+                )
+            if not re.fullmatch(r"[\w.%-]+", get("Unit")):
+                raise ValueError(
+                    f"Unit = {get('Unit')!r}. Enter a stock unit such as Nos."
+                )
+            if discount < 0:
+                raise ValueError(
+                    f"Discount = {discount}. Use a positive discount in rupees."
+                )
+            raise ValueError(
+                f"Taxable = {base}. Expected {q} × {price} less {discount} = {(q*price-discount).quantize(D('.01'),rounding=ROUND_HALF_UP)}."
+            )
         item = (get("Item"), q, get("Unit"), price, discount)
     return dict(
         kind=kind,
@@ -120,6 +185,13 @@ def parse_row(raw, epoch, kind, compare):
 
 
 def read(path, kind, compare=False):
+    try:
+        return _read(path, kind, compare)
+    except (ValueError, OSError, KeyError, TypeError, AttributeError) as err:
+        raise ValueError(f"{Path(path).name} · {err}") from err
+
+
+def _read(path, kind, compare=False):
     path = Path(path)
     if path.stat().st_size > 16 * 1024**2:
         raise ValueError("Split files over 16 MB.")
@@ -128,8 +200,13 @@ def read(path, kind, compare=False):
         return json_register(json.loads(data.decode("utf-8-sig"), parse_float=D), kind)
     result = []
     count = 0
+    errors = []
+    required = {"Date", "Invoice", "Taxable"} | (
+        {"GSTIN"} if compare else {"Party", "Ledger"}
+    )
     for name, rows, epoch in sheets(data):
         columns = None
+        best = set()
         nonempty = False
         before = len(result)
         for i, row in enumerate(rows, 1):
@@ -140,25 +217,63 @@ def read(path, kind, compare=False):
                 continue
             nonempty = True
             fields = [ALIAS.get(key(x)) for x in row]
+            if len(required.intersection(fields)) > len(best):
+                best = required.intersection(fields)
             if {"Date", "Invoice", "Taxable"} <= set(fields):
+                missing = required - set(fields)
+                if missing:
+                    raise ValueError(
+                        f"{name} row {i} · Missing headings: {', '.join(sorted(missing))}. Use the CSV template."
+                    )
+                width = len(row)
                 new = {k: j for j, k in enumerate(fields) if k}
                 if len(new) != sum(bool(x) for x in fields) or (
                     columns and columns != new
                 ):
-                    raise ValueError(f"{name} row {i}: ambiguous or changed headings")
+                    repeats = {x for x in fields if x and fields.count(x) > 1}
+                    why = (
+                        "Repeated columns: " + ", ".join(sorted(repeats))
+                        if repeats
+                        else "Column order changed midway through the file"
+                    )
+                    raise ValueError(
+                        f"{name} row {i} · {why}. Use one consistent set of headings."
+                    )
                 columns = new
                 continue
             if columns is None:
                 continue
             raw = {k: row[j] for k, j in columns.items() if j < len(row)}
             try:
-                result.append(parse_row(raw, epoch, kind, compare))
-            except Exception as exc:
-                raise ValueError(f"{name} row {i}: {exc}") from exc
-        if nonempty and len(result) == before:
-            raise ValueError(
-                f"{name}: use the register template or extract the B2B sheet."
+                if name == "Statement" and epoch is None and len(row) != width:
+                    raise ValueError(
+                        f"Expected {width} columns, found {len(row)}. Quote text containing commas and retain separators for blank fields."
+                    )
+                parsed = parse_row(raw, epoch, kind, compare)
+                parsed["source"] = f"{name} row {i}"
+                result.append(parsed)
+            except (ValueError, ArithmeticError) as exc:
+                col = next(
+                    (
+                        get_column_letter(j + 1) + str(i)
+                        for k, j in columns.items()
+                        if str(exc).startswith(k + " ")
+                    ),
+                    None,
+                )
+                errors.append(
+                    f"{name} row {i} · " + (col + " " if col else "") + str(exc)
+                )
+                if len(errors) >= 100:
+                    raise ValueError("First 100 issues\n" + "\n".join(errors))
+        if nonempty and columns is None:
+            errors.append(
+                f"{name} · Missing headings: {', '.join(sorted(required-best))}. Use one flat register or extract the B2B sheet."
             )
+        elif nonempty and len(result) == before and not errors:
+            errors.append(f"{name} · No invoice rows below the headings.")
+    if errors:
+        raise ValueError("\n\n".join(errors))
     if not result:
         raise ValueError("No invoices found")
     return result
@@ -265,7 +380,7 @@ def invoices(company, rows, tax_names, billwise=False):
                 or any(prev[x] != r[x] for x in ("date", "gst", "party", "number"))
             ):
                 raise ValueError(
-                    "Duplicate or inconsistent invoice "
+                    f"{r.get('source','Register')} and {prev.get('source','earlier row')} · Duplicate or inconsistent invoice "
                     + r["number"]
                     + ". Use unique Line values for split invoices."
                 )

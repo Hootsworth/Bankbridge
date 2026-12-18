@@ -229,7 +229,10 @@ def receipt(result):
             reason = "Tally reported an import error."
         else:
             reason = "Tally did not confirm a single creation."
-        raise ImportIssue(reason + "\n" + reply_details(result))
+        details = reply_details(result)
+        if "unknown request" in details.casefold():
+            reason = "Tally did not recognise the import request. Verify the selected company and XML endpoint in Tools → Diagnostics. Check the reference before retrying."
+        raise ImportIssue(reason + "\n" + details)
     return reply_details(result)
 
 

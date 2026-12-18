@@ -20,6 +20,8 @@ from workspace import ReviewTools, templates
 
 
 from accounting import Accounting
+from local_ui import BooksView
+from import_help import guide, failures
 
 
 class Desktop(ReviewTools, Accounting):
@@ -57,73 +59,80 @@ class Desktop(ReviewTools, Accounting):
         root.report_callback_exception = lambda typ, err, tb: messagebox.showerror(
             "Lakeside", str(err), parent=root
         )
-        side = frame(root, NAV, width=180)
-        side.pack(side="left", fill="y")
-        side.pack_propagate(False)
-        brand = frame(side, NAV)
-        brand.pack(fill="x", pady=(18, 18), padx=16)
-        logo = tk.Canvas(brand, width=30, height=30, bg=NAV, highlightthickness=0)
-        logo.pack(side="left")
-        logo.create_line(2, 24, 2, 6, 14, 20, 26, 6, 26, 24, fill="#7EE1C5", width=3)
-        logo.create_line(2, 6, 14, 10, 26, 6, fill="#7EE1C5", width=2)
-        label(brand, "Lakeside", 19, "white", True).pack(side="left", padx=6)
-
-        def nav(name, fn, active=False):
-            b = label(
-                side,
-                name,
-                14,
-                "#FFFFFF" if active else "#D1DFEC",
-                active,
-                padx=16,
-                pady=4,
-                cursor="hand2",
-                takefocus=True,
-            )
-            bg = "#28405B" if active else NAV
-            b.config(bg=bg)
-            b.pack(fill="x", padx=8)
-            b.bind("<Enter>", lambda _: b.config(bg="#304B69"))
-            b.bind("<Leave>", lambda _: b.config(bg=bg))
-            for ev in ["<Button-1>", "<Return>"]:
-                b.bind(ev, lambda _: self.idle_call(fn))
-
-            return b
-
         self.inbox = []
         self.seen = {}
-        nav("Sales / Purchases", self.register)
-        nav("GST comparison", self.gst)
-        self.automation_link = nav("Automation", self.automation)
-        nav("Statement", self.all_rows, True)
-        nav("Dry run", self.dry_run)
-        nav("Split / Bills", self.split)
-        nav("Review drafts", self.drafts)
-        nav("Ledger rules", self.manage_rules)
-        nav("Reconciliation", self.reconcile)
-        nav("Activity log", self.activity)
-        frame(side, "#32485C", height=1).pack(fill="x", padx=20, pady=10)
-        nav("Diagnostics", self.diagnose)
-        nav("Connection", self.setup)
-        nav("Tally import log", self.tally_log)
-        nav("Map / Templates", self.mapping)
-        nav("Open example", lambda: self.load(SAMPLE))
-        label(side, "Desktop   /   1.9.0", 12, "#A9BED1").pack(
-            side="bottom", padx=20, pady=22, anchor="w"
-        )
-        self.badge = label(side, "Checking Tally…", 13, "#9ADCC7", True, cursor="hand2")
-        self.badge.pack(side="bottom", padx=20, anchor="w")
+        self.mode = None
+        top = frame(root, WHITE)
+        top.pack(fill="x")
+        brand = frame(top, WHITE)
+        brand.pack(side="left", padx=(26, 40), pady=16)
+        logo = tk.Canvas(brand, width=30, height=30, bg=WHITE, highlightthickness=0)
+        logo.pack(side="left")
+        logo.create_line(2, 24, 2, 6, 14, 20, 26, 6, 26, 24, fill=BLUE, width=3)
+        logo.create_line(2, 6, 14, 10, 26, 6, fill=BLUE, width=2)
+        label(brand, "Lakeside", 21, INK, True).pack(side="left", padx=8)
+        self.tabs = {}
+        for name in ("Books", "Tally Connect"):
+            tab = button(top, name, lambda n=name: self.switch(n))
+            tab.pack(side="left", padx=3)
+            self.tabs[name] = tab
+        label(top, "2.6.0", 12, MUTED).pack(side="right", padx=22)
+        self.badge = label(top, "Checking Tally…", 13, TEAL, True, cursor="hand2")
         self.badge.bind("<Button-1>", lambda _: self.idle_call(self.setup))
-        main = frame(root, BG)
-        main.pack(fill="both", expand=True, padx=24, pady=20)
+        line(root)
+        self.local = BooksView(root)
+        main = self.connect = frame(root, BG)
         head = frame(main, BG)
         head.pack(fill="x")
-        label(head, "Statement review", 25, bold=True).pack(side="left")
-        button(head, "Open statement…", lambda: self.idle_call(self.choose), True).pack(
-            side="right"
+        label(head, "Bank statements", 25, bold=True).pack(side="left")
+        self.automation_link = button(
+            head, "Automation", lambda: self.idle_call(self.automation)
         )
-        self.filename = label(main, "Select a bank export to begin.", 13, MUTED)
-        self.filename.pack(fill="x", pady=(5, 16))
+        self.automation_link.pack(side="right", padx=4)
+        menu_button(
+            head,
+            "Tools",
+            [
+                ("Connection", self.setup),
+                ("Diagnostics", self.diagnose),
+                ("Activity log", self.activity),
+                ("Tally import log", self.tally_log),
+            ],
+            self.idle_call,
+        ).pack(side="right", padx=4)
+        menu_button(
+            head,
+            "Review",
+            [
+                ("Dry run", self.dry_run),
+                ("Split / Bills", self.split),
+                ("Review drafts", self.drafts),
+                ("Ledger rules", self.manage_rules),
+                ("Reconciliation", self.reconcile),
+                ("Map / Templates", self.mapping),
+                ("Show all rows", self.all_rows),
+            ],
+            self.idle_call,
+        ).pack(side="right", padx=4)
+        menu_button(
+            head,
+            "Import",
+            [
+                ("Bank statement…", self.choose),
+                ("Sales / Purchases…", self.register),
+                ("GST comparison…", self.gst),
+                ("Open example", lambda: self.load(SAMPLE)),
+            ],
+            self.idle_call,
+            True,
+        ).pack(side="right", padx=4)
+        self.filename = label(
+            main,
+            "Select Import to open a statement, register or GST comparison.",
+            13,
+            MUTED,
+        )
+        self.filename.pack(fill="x", pady=(6, 16))
         destination = frame(main)
         destination.pack(fill="x")
         for name, k in [("Company", "company"), ("Bank ledger", "bank")]:
@@ -150,7 +159,7 @@ class Desktop(ReviewTools, Accounting):
         bottom.pack(fill="x", side="bottom", pady=(12, 0))
         self.status = label(bottom, "", 13, MUTED, wraplength=710)
         self.status.pack(fill="x", pady=(0, 8))
-        actions = frame(bottom, BG)
+        actions = self.actions_bar = frame(bottom, BG)
         actions.pack(fill="x")
         self.actions = []
         for name, fn, primary in [
@@ -165,7 +174,7 @@ class Desktop(ReviewTools, Accounting):
             self.actions.append(b)
         self.stop = button(actions, "Cancel run", self.stop_run)
         self.stop.pack(side="right", padx=3)
-        tools = frame(main)
+        tools = self.filters = frame(main)
         tools.pack(fill="x")
         self.filter = box(
             tools,
@@ -206,6 +215,7 @@ class Desktop(ReviewTools, Accounting):
         self.tree.bind("<Double-1>", lambda ev: self.idle_call(self.edit))
         self.tree.bind("<Return>", lambda ev: self.idle_call(self.edit))
         self.empty = frame(self.area)
+        self.empty.config(padx=48, pady=28)
         label(self.empty, "Open your first statement", 22, INK, True).pack(
             anchor="center"
         )
@@ -214,23 +224,61 @@ class Desktop(ReviewTools, Accounting):
         ).pack(pady=(8, 18))
         button(
             self.empty,
+            "Open bank statement…",
+            lambda: self.idle_call(self.choose),
+            True,
+        ).pack(pady=6)
+        button(
+            self.empty,
             "Try the sample workbook",
             lambda: self.idle_call(lambda: self.load(SAMPLE)),
         ).pack()
         self.status.config(
-            text="Files stay on this computer. Choose Connection for TallyPrime setup."
+            text="Files stay on this computer. Use Tools → Connection for TallyPrime setup."
         )
-        root.bind("<Control-o>", lambda ev: self.idle_call(self.choose))
+        root.bind(
+            "<Control-o>",
+            lambda ev: (
+                self.local.open_book()
+                if self.mode == "Books"
+                else self.idle_call(self.choose)
+            ),
+        )
         (
-            root.bind("<Command-o>", lambda ev: self.idle_call(self.choose))
+            root.bind(
+                "<Command-o>",
+                lambda ev: (
+                    self.local.open_book()
+                    if self.mode == "Books"
+                    else self.idle_call(self.choose)
+                ),
+            )
             if sys.platform == "darwin"
             else None
         )
+        self.switch("Tally Connect" if testing else "Books")
         self.render()
         root.after(70, self.poll)
         if not testing:
             root.after(120, self.probe)
             root.after(1000, self.timer)
+
+    def switch(self, mode):
+        if self.busy or mode == self.mode:
+            return
+        self.mode = mode
+        self.connect.pack_forget()
+        self.local.pack_forget()
+        self.badge.pack_forget()
+        for name, tab in self.tabs.items():
+            tab.configure(style="Selected.TButton" if name == mode else "TButton")
+        if mode == "Books":
+            self.local.pack(fill="both", expand=True, padx=30, pady=24)
+        else:
+            self.badge.pack(side="right", padx=8)
+            self.connect.pack(fill="both", expand=True, padx=30, pady=24)
+            if not self.testing and not self.port:
+                self.probe(reschedule=False)
 
     def close(self):
         if self.busy:
@@ -239,7 +287,7 @@ class Desktop(ReviewTools, Accounting):
         self.root.destroy()
 
     def idle_call(self, fn):
-        if not self.busy and self.dest() != self.scope:
+        if self.mode == "Tally Connect" and not self.busy and self.dest() != self.scope:
             self.target()
         if self.busy:
             return
@@ -290,9 +338,11 @@ class Desktop(ReviewTools, Accounting):
 
         threading.Thread(target=wrap, daemon=True).start()
 
-    def probe(self, show=False):
-        if not show:
+    def probe(self, show=False, reschedule=True):
+        if not show and reschedule:
             self.root.after(12000, self.probe)
+        if self.mode != "Tally Connect":
+            return
         if (
             self.busy
             or self.probing
@@ -315,14 +365,14 @@ class Desktop(ReviewTools, Accounting):
 
     def connected(self, p, names, why, show):
         self.probing = False
-        if self.busy or self.root.grab_current():
+        if self.mode != "Tally Connect" or self.busy or self.root.grab_current():
             return
         self.port = p
         self.companies = names
         self.company.config(values=names)
         self.badge.config(
             text=f"TallyPrime  ·  {p}" if p else "TallyPrime offline",
-            fg="#9ADCC7" if p else "#FFD299",
+            fg=TEAL if p else MUTED,
         )
         if not p:
             if show:
@@ -363,15 +413,7 @@ class Desktop(ReviewTools, Accounting):
         button(p, "Save and reconnect", commit, True).pack(side="right")
 
     def choose(self):
-        path = filedialog.askopenfilename(
-            title="Open bank statement",
-            filetypes=[
-                ("Bank statements", "*.xlsx *.xls *.csv *.tsv *.html *.htm"),
-                ("All files", "*"),
-            ],
-        )
-        if path:
-            self.load(Path(path))
+        guide(self.root, "bank", self.load)
 
     def load(self, path, mapping=None):
         self.path = path
@@ -395,10 +437,14 @@ class Desktop(ReviewTools, Accounting):
                 else self.loaded(result)
             ),
             "Reading statement…",
+            lambda err: failures(self.root, path, err),
         )
 
     def loaded(self, data):
-        cfg = self.j.profile(data)
+        try:
+            cfg = self.j.profile(data)
+        except ValueError as ex:
+            return failures(self.root, self.path, ex)
         self.data = data
         self.filename.config(
             text="   /   ".join(
@@ -432,7 +478,7 @@ class Desktop(ReviewTools, Accounting):
         self.rebuild()
         if data["issues"]:
             self.say("Posting paused. Fix the flagged rows or use Map columns.")
-            report(self.root, "Statement issues", "\n".join(data["issues"]))
+            failures(self.root, self.path, "\n\n".join(data["issues"]))
             return
         if self.path == SAMPLE:
             self.company.set("Demo Traders")
@@ -457,7 +503,7 @@ class Desktop(ReviewTools, Accounting):
         return self.company.get().strip(), self.bank.get().strip()
 
     def target_if_changed(self):
-        if not self.busy and self.dest() != self.scope:
+        if self.mode == "Tally Connect" and not self.busy and self.dest() != self.scope:
             self.target()
 
     def target(self, force=False):
@@ -660,11 +706,40 @@ class Desktop(ReviewTools, Accounting):
             text=f"{len(self.rows)} transactions      Payments   {rupees(debit)}      Receipts   {rupees(credit)}      Pending   {pending}"
         )
         if not self.rows:
-            self.empty.place(relx=0.5, rely=0.57, anchor="center")
+            self.filters.pack_forget()
+            self.totals.pack_forget()
+            if not self.busy:
+                self.actions_bar.pack_forget()
+            elif not self.actions_bar.winfo_manager():
+                self.actions_bar.pack(fill="x")
+            self.empty.place(
+                relx=0.5, rely=0.5, anchor="center", relwidth=1, relheight=1
+            )
+            self.empty.winfo_children()[0].pack_configure(
+                pady=(max(0, min(85, (self.root.winfo_height() - 590) // 3)), 0)
+            )
         else:
             self.empty.place_forget()
+            if not self.filters.winfo_manager():
+                self.totals.pack(before=self.area, fill="x", pady=(15, 12))
+                self.filters.pack(before=self.area, fill="x")
+            if not self.actions_bar.winfo_manager():
+                self.actions_bar.pack(fill="x")
         self.stop.config(state="normal" if self.busy else "disabled")
+        if self.busy:
+            self.stop.pack(side="right", padx=3)
+        else:
+            self.stop.pack_forget()
         for n, b in enumerate(self.actions):
+            show = (
+                bool(self.rows)
+                and (n != 2 or pending)
+                and (n != 1 or any(r["status"] == "New ledger" for r in self.rows))
+            )
+            if not show:
+                b.pack_forget()
+            elif not b.winfo_manager():
+                b.pack(side="right" if n == 4 else "left", padx=3)
             enabled = bool(self.rows) and not self.busy
             if n == 2:
                 enabled = enabled and pending
@@ -1411,6 +1486,19 @@ def main():
     if "--smoke" in sys.argv:
         with tempfile.TemporaryDirectory() as home:
             gui = Desktop(root, e.Journal(Path(home) / "test.sqlite"), True)
+            from local_books import setup
+
+            localfile = Path(home) / "demo.lakeside"
+            setup(localfile, "Demo", "2026-04-01")
+            gui.switch("Books")
+            gui.local.show(localfile, period=("2026-04-01", "2027-03-31"))
+            gui.local.voucher()
+            root.update()
+            root.grab_current().destroy()
+            gui.local.import_csv()
+            root.update()
+            root.grab_current().destroy()
+            gui.switch("Tally Connect")
             gui.path = SAMPLE
             gui.loaded(e.parse_file(SAMPLE))
             root.update()
@@ -1420,7 +1508,7 @@ def main():
             gui.rebuild()
             root.update()
             assert gui.rows[0]["status"] == "Pending"
-            assert gui.stop.winfo_ismapped()
+            assert not gui.stop.winfo_ismapped()
             assert gui.actions[2].winfo_ismapped() and not gui.actions[2].instate(
                 ["disabled"]
             )

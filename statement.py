@@ -4,6 +4,7 @@ from readers import sheets
 from datetime import datetime, date
 from decimal import Decimal, InvalidOperation
 from openpyxl.utils.datetime import from_excel
+from openpyxl.utils import get_column_letter
 
 
 def clean(x):
@@ -65,7 +66,7 @@ def columns(row):
             "balance",
         }:
             raise ValueError(
-                "Ambiguous column headings. Select the correct columns manually."
+                f"Ambiguous column headings: {sorted(duplicates)}. Use Review → Map / Templates to choose a single column for each."
             )
         if "amount" in found and ("out" in found or "in" in found):
             raise ValueError(
@@ -176,6 +177,13 @@ def parse(data, mapping=None):
     if mapping:
         from openpyxl.utils import column_index_from_string
 
+        if (
+            not str(mapping.get("header", "")).isdigit()
+            or not 1 <= int(mapping["header"]) <= 50000
+        ):
+            raise ValueError(
+                "Header row must be a number between 1 and 50000, such as 17."
+            )
         mapped = {
             k: column_index_from_string(v.upper()) - 1
             for k, v in mapping.items()
@@ -227,6 +235,7 @@ def parse(data, mapping=None):
                     raise ValueError(
                         f"{name}: headings changed. Check the template or save a new one."
                     )
+                width = len(row)
                 cols = mapped
                 headers[name] = i
                 continue
@@ -286,6 +295,7 @@ def parse(data, mapping=None):
                 if not header:
                     header = columns(row)
                 if header:
+                    width = len(row)
                     cols = header
                     headers.setdefault(name, i)
                     last_row = 0
@@ -328,7 +338,21 @@ def parse(data, mapping=None):
                 line,
             ) and not re.search(r"\d[/.-]\d{1,2}[/.-]\d", line):
                 continue
+            field_names = []
             try:
+                if (
+                    name == "Statement"
+                    and epoch is None
+                    and len(row) != width
+                    and not (
+                        last_row == i - 1
+                        and clean(get("description"))
+                        and sum(bool(clean(x)) for x in row) == 1
+                    )
+                ):
+                    raise ValueError(
+                        f"Expected {width} columns, found {len(row)}. Enclose amounts or text containing commas in double quotes"
+                    )
                 desc = clean(get("description"))
                 if (
                     desc
@@ -344,12 +368,17 @@ def parse(data, mapping=None):
                         result[-1]["description"] += " " + desc
                         last_row = i
                         continue
+                field_names = ["date"]
                 dt = day(get("date"), epoch, mapping.get("month_first", False))
+                field_names = ["description"]
                 if not desc:
-                    raise ValueError("Missing narration")
+                    raise ValueError(
+                        "Missing narration. Add a transaction description."
+                    )
                 if "out" in cols and "in" in cols:
 
                     def split_amount(field, expected):
+                        field_names[:] = [field]
                         text = clean(get(field))
                         suffix = re.search(r"(?i)(dr|cr)\.?$", text)
                         if suffix and suffix[1].lower() != expected:
@@ -357,13 +386,16 @@ def parse(data, mapping=None):
                         return money(text[: suffix.start()] if suffix else text)
 
                     cr, dr = split_amount("in", "cr"), split_amount("out", "dr")
+                    field_names = ["out", "in"]
                     if min(cr, dr) < 0 or bool(cr) == bool(dr):
                         raise ValueError("Expected one positive debit or credit")
                     amt = cr - dr
                 else:
+                    field_names = ["amount"]
                     val = clean(get("amount"))
                     suffix = re.search(r"(?i)(dr|cr)\.?$", val)
                     amt = money(val[: suffix.start()] if suffix else val)
+                    field_names = ["amount", "side"]
                     side = key(get("side"))
 
                     def sign(s):
@@ -393,6 +425,7 @@ def parse(data, mapping=None):
                         )
                     if not amt:
                         raise ValueError("Zero amount")
+                field_names = []
                 if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", line):
                     raise ValueError("Invalid control character")
                 last_row = i
@@ -410,7 +443,33 @@ def parse(data, mapping=None):
                 )
             except (ValueError, InvalidOperation) as e:
                 if len(issues) < 100:
-                    issues.append(f"{name} · row {i} — {e}")
+                    labels = {
+                        "date": "Date",
+                        "description": "Narration",
+                        "in": "Credit",
+                        "out": "Debit",
+                        "amount": "Amount",
+                        "side": "Dr/Cr",
+                    }
+                    cells = ", ".join(
+                        f"{get_column_letter(cols[k]+1)}{i} {labels[k]} = {clean(get(k))[:50] or '(blank)'}"
+                        for k in field_names
+                        if k in cols
+                    )
+                    hint = (
+                        " Enter one positive amount, e.g. 1250.50, and leave the other side blank."
+                        if "in" in field_names or "out" in field_names
+                        else (
+                            " Use 1250.50 with Dr or Cr."
+                            if "amount" in field_names
+                            else " Use DD/MM/YYYY." if "date" in field_names else ""
+                        )
+                    )
+                    issues.append(f"{name} · row {i} · {cells} — {e}.{hint}")
+                elif len(issues) == 100:
+                    issues.append(
+                        "Showing the first 100 problems. Fix these and reopen the file."
+                    )
         issues.extend(check_balances(result[start:]))
         if nonempty and len(result) == start:
             if name in headers:
@@ -419,12 +478,16 @@ def parse(data, mapping=None):
                 )
             else:
                 issues.append(
-                    f"{name} — no matching header found. Choose Map columns and enter the row containing the headings, not the first transaction."
+                    f"{name} — no matching header found. Expected Date, Narration, Debit, Credit or Date, Narration, Amount, Dr/Cr. Use Review → Map / Templates to select the header row."
                 )
     if len(accounts) > 1 or len(holders) > 1:
         raise ValueError("Separate the accounts into individual files")
     if not result and not issues:
-        raise ValueError("Empty statement")
+        raise ValueError(
+            f"Worksheet {mapping['sheet']!r} is absent, hidden or empty."
+            if mapping.get("sheet")
+            else "Empty statement. Include a header row and at least one transaction."
+        )
     return dict(
         rows=result,
         headers=headers,
@@ -452,7 +515,9 @@ def check_balances(rows):
         try:
             balance(r["balance"])
         except (ValueError, InvalidOperation):
-            problems.append(f"{r['sheet']} · row {r['row']} — unrecognised balance")
+            problems.append(
+                f"{r['sheet']} · row {r['row']} — unrecognised balance {r['balance']!r}. Use 1250.50 or 1250.50 Dr"
+            )
     if problems:
         return problems
     errors = [[], []]
@@ -461,12 +526,12 @@ def check_balances(rows):
             continue
         diff = balance(b["balance"]) - balance(a["balance"])
         if diff != Decimal(b["amount"]) or b["date"] < a["date"]:
-            errors[0].append(b)
+            errors[0].append((a, b))
         if -diff != Decimal(a["amount"]) or b["date"] > a["date"]:
-            errors[1].append(a)
+            errors[1].append((b, a))
     return [
-        f"{r['sheet']} · row {r['row']} — running balance or date order mismatch"
-        for r in min(errors, key=len)[:100]
+        f"{r['sheet']} · row {r['row']} — running balance or date order mismatch. Previous row {prev['row']} ({prev['date']}) plus {r['amount']} gives {balance(prev['balance'])+Decimal(r['amount']):.2f}, found {r['balance']} on {r['date']}. Check dates, missing entries and debit/credit direction."
+        for prev, r in min(errors, key=len)[:100]
     ]
 
 

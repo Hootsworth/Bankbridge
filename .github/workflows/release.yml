@@ -48,7 +48,10 @@ jobs:
           cat > notes.md <<'NOTES'
           Portable Lakeside for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Lakeside.exe on Windows, Lakeside.app on macOS, or ./Lakeside on Linux. Python is included.
 
-          - Lakeside 1.9.0 adds sales and purchase registers, credit and debit notes, item lines and approval for new parties.
+          - Lakeside 2.6.0 replaces the sidebar with Books and Tally Connect. Existing Tally workflows are under Import, Review, Tools and Automation.
+          - Books supports separate INR companies, grouped ledgers, opening balances, eight voucher types and financial reports. Local files are unencrypted. Test with a sample and back up closed files. No automatic migration or sync.
+          - CSV imports include format guides, blank templates and downloadable issue reports.
+          - Tally Connect includes sales and purchase registers, credit and debit notes, item lines and approval for new parties.
           - Compare exported B2B invoice data with GSTR-1 and GSTR-2B files locally. No filing or automatic tax adjustments.
           - Schedule recurring vouchers for review, watch a local folder and set amount limits on ledger rules.
           - Banking tools include read-only dry run and diagnostics, review drafts, split vouchers, partial bill settlement, named spreadsheet templates and worksheet selection.

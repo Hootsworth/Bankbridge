@@ -1,6 +1,30 @@
-# Standalone Books developer preview
+# Lakeside Books 2.6
 
-This prototype is separate from Lakeside Desktop 1.9. It runs on Python 3.11 or 3.12 using only the standard library. It opens no network connections. Use fictional data in a fresh file. Do not use this preview as your official ledger.
+Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Close Lakeside before making a backup. Use a fresh sample company before trying your own records.
+
+## First entries
+
+1. Choose **Manage → Opening balances**. Enter the starting date, unique reference and narration. Add a Bank debit for 50000 and a Capital credit for 50000. Save. Opening entries appear on the first day.
+2. Under **Manage**, add a customer ledger under Customers. A subgroup inherits the category of its parent.
+3. Choose **New voucher → Sales**. Debit the customer and credit Sales. Use Receipt to debit Bank and credit the customer when paid. For an expense payment debit Rent and credit Bank. Add lines individually and check the difference before saving.
+4. Use Contra between cash and bank accounts. Record a credit note as a sales reversal, a debit note as a purchase reversal and Journal for other adjustments. These are accounting entries only. They do not generate stock moves or statutory invoices.
+5. Choose Day book, Ledgers, Ledger statement, Cash book, Bank book, Trial balance, Profit & loss or Balance sheet. Cash and bank books combine accounts in the corresponding group. Profit uses the selected period. The balance sheet includes cumulative earnings since inception. The trial balance shows ledger balances through the selected date without year-end closing entries. Select **Manage → Export current report** for CSV.
+
+## Local voucher import
+
+Choose **Manage → Import vouchers** and download a blank CSV. Use these exact columns with one line per ledger. Keep references unique for the whole company. Repeat date, type, narration and reference across the lines of a voucher.
+
+```csv
+Date,Type,Reference,Narration,Ledger,Dr/Cr,Amount
+01/04/2026,Payment,P-001,Office rent,Rent,Dr,3000
+01/04/2026,Payment,P-001,Office rent,Bank,Cr,3000
+```
+
+Review before saving. Conflicting references or a failed line stop the batch. Exact replays leave the original unchanged. Correct an error with a separate balanced journal. Keep evidence of the original reference. Tally Connect has separate formats for statements, invoices and GST files.
+
+## Command-line example for source installations
+
+The underlying journal runs on Python 3.11 or 3.12 using the standard library. Use fictional data in a fresh file. The command-line example creates its own chart of accounts.
 
 Run these commands from the repository root. If demo.sqlite already exists, choose a fresh path throughout.
 

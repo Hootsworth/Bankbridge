@@ -404,7 +404,18 @@ def prepare(journal, parsed, company, bank, port, reviewed):
         if old["status"] != "Ready":
             continue
         if r["id"] != old["id"] or r["kind"] != old["kind"] or r["status"] != "Ready":
-            raise ValueError(f"Row {r['row']} changed. Check in Tally again.")
+            reason = (
+                f"status is now {r['status']}"
+                if r["status"] != "Ready"
+                else (
+                    f"voucher changed from {old['kind']} to {r['kind']}"
+                    if old["kind"] != r["kind"]
+                    else "transaction details or destination changed"
+                )
+            )
+            raise ValueError(
+                f"{r['sheet']} row {r['row']} · {r['date']} · {r['amount']} · {r['ledger']} — {reason}. No vouchers sent. Run Check in Tally and review the row again."
+            )
         queue.append((r, tally.vouchers(company, bank, [r])))
     if not queue:
         raise ValueError("No rows ready for posting.")
