@@ -1,8 +1,16 @@
-# Lakeside Desktop 1.3.4
+# Lakeside Desktop 1.6.0
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 
 Lakeside is a native desktop application for converting Indian bank statements into TallyPrime vouchers. It uses local rules and SQLite, with no browser, web server, AI model or cloud account.
+
+## What's new in 1.6
+
+1. **Diagnostics** reads the local XML service, open company, ledger group and bank entries. **Dry run** previews debits, credits and skipped rows. With a connection it validates the ready batch against fresh Tally data without sending an import. This cannot prove write access or detect every company restriction.
+2. **Map / Templates** supports bank-style Excel and delimited registers. Enter the exact visible sheet name to skip cover sheets or leave blank for all. Enter the header row, inspect headings, then map column letters. Save a named template locally. On the next file select its name, click Load and Apply mapping. Unchanged templates check header text and positions. Review every custom import. Use positive receipts and negative payments for signed amounts.
+3. **Split / Bills** requires connected ledgers. Select a row. For a net receipt of 980, add 1000 to a customer and -20 to fees. For bill settlement click Load bills first, choose a direct debtor or creditor and add one line per reference. Check the direction and any exact amount suggestion. Partial settlements are supported. A missing, stale, ambiguous or unsupported bill response can block settlement. Refresh Tally's pending bills if necessary. Verify allocations in a test company before use.
+4. **Review drafts** saves local edits and allocations on request. Reopen the same statement in the same order and destination to restore. Drafts and templates are stored unencrypted in the profile. Duplicate overrides are never restored. Use Resolve pending for uncertain writes. Never clear a pending entry without checking Tally.
+5. Reconciliation suggests clearance dates and infers statement endpoints where the balance sequence permits. Tally reconciliation dates are not written. Multiple April–March years pause automatic posting. Check the company's actual writable period yourself.
 
 ## Open the app
 
@@ -19,13 +27,13 @@ Extract the archive for your system. Open Lakeside.exe on Windows x64, Lakeside.
 
 ## Review and post
 
-- Open one INR account per statement. Supported formats include XLSX, XLS, CSV, TSV and simple HTML tables up to 16 MB, 50,000 rows and 512 columns. Remove passwords, flatten complex merges and paste formulas as values into a copy first. Check source totals and dates. Use **Map columns** for unusual headers.
+- Open one INR account per statement. Supported formats include XLSX, XLS, CSV, TSV and simple HTML tables up to 16 MB, 50,000 rows and 512 columns. Remove passwords, flatten complex merges and paste formulas as values into a copy first. Check source totals and dates. Use **Map / Templates** for unusual headers.
 - Lakeside recognises common date, amount, debit, credit, balance, reference and counter-ledger columns. In **Edit ledger**, assign one or several selected rows. Review suggestions based on names, ATM withdrawals, bank charges, cash deposits, salary, office rent and interest. Cash or bank counterparties under supported direct Tally groups produce Contra vouchers. Offline XML cannot infer Tally group membership.
 - **New ledgers** lists missing names with suggested groups. Double-click to change the group or choose an existing ledger. Select individual rows or all, then confirm creation. This creates basic masters only. Complete tax, bill-wise or other additional details in Tally when needed.
 - **Ledger rules** saves exact narration matches or directional keywords to an identified account. An exact full account number and holder on one recognised sheet are required. Remembering a new correction pauses saved automation until you enable it again. Optional auto-post only runs on new uploads when all new entries match saved rules and the Tally check succeeds. Choose **Pause auto-post** before opening a file to review it manually.
 - **Check in Tally** reads bank entries over the statement dates. Compare potential duplicates under **Edit ledger**. Confirmed matches and locally posted entries stay out of the batch. **Post ready** includes all ready rows even when filtered. Check the count and target in the confirmation. Manual XML imports are outside local history.
 - **Reconciliation** compares individual transactions and net movement over the imported date range. It lists unmatched Tally entries and statement exceptions. It does not certify opening or closing balances or set reconciliation dates in Tally. **Activity log** records runs, attempts and outcomes. Both reports can be saved.
-- Large voucher collections, unusual ledger subgroups, manual voucher numbering, splits, bill allocation, multicurrency, GST and cost centres may require manual review in Tally. A failed or incomplete voucher query blocks live posting. Repeated identical statement rows require distinct references or a corrected source.
+- Large voucher collections, unusual ledger subgroups, manual voucher numbering, complex splits, nonstandard bill layouts, multicurrency, GST and cost centres may require manual review in Tally. A failed or incomplete voucher query blocks live posting. Repeated identical statement rows require distinct references or a corrected source.
 
 ## Cancel and recover a run
 
@@ -49,9 +57,9 @@ The statement table and the Tally voucher response are separate sources. Lakesid
 
 Spreadsheet headers may include Payment and Receipt (also Reciept). Ledger provides a suggested counter-ledger. Voucher and Status are display fields and cannot establish that a transaction is posted.
 
-Dates default to Indian day-first order. For example, 01/04/2025 displays as 01 Apr 2025 and is sent as 20250401. Excel dates, ISO timestamps, English month names, dotted dates and day-first compact dates are supported. For US numeric statements select month-first under Map columns and specify the column letters. Check ambiguous dates in the preview before posting.
+Dates default to Indian day-first order. For example, 01/04/2025 displays as 01 Apr 2025 and is sent as 20250401. Excel dates, ISO timestamps, English month names, dotted dates and day-first compact dates are supported. For US numeric statements select month-first under Map / Templates and specify the column letters. Check ambiguous dates in the preview before posting.
 
-### Late statement headers and missing Tally dates in 1.3.4
+### Late statement headers and missing Tally dates in 1.6.0
 
 Lakeside looks for the headings throughout the sheet and displays the detected header row. It recognises Remarks (Narration), Widthdrawal Amt and Withdrawal Amt. When Transaction Date, Value Date and Posted Date are present, it uses Transaction Date. It prefers Tran.ID and falls back to Cheque No / Ref Number when blank. If you previously mapped a different reference column, use the same manual mapping when checking old pending rows to retain the same transaction fingerprint.
 

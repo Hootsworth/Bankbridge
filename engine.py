@@ -289,7 +289,12 @@ def review(
         r = dict(src, id=rid)
         r["ledger"], r["source"] = propose(r, rules, ledgers, bank, names)
         if i in (edits or {}):
-            r["ledger"], r["source"] = edits[i], "Reviewed"
+            if isinstance(edits[i], list):
+                r["parts"] = edits[i]
+                r["ledger"] = edits[i][0][0]
+                r["source"] = "Allocated"
+            else:
+                r["ledger"], r["source"] = edits[i], "Reviewed"
         r["kind"] = kind(r, ledgers)
         group = group_for(r)
         candidates = set(index[r["date"], r["amount"]]) | set(
@@ -337,6 +342,11 @@ def review(
             status = "Assign ledger"
         elif ledgers and r["ledger"] not in ledgers:
             status = "New ledger"
+        elif "parts" in r:
+            try:
+                allocation(r["parts"], r, bank, ledgers)
+            except ValueError:
+                status = "Review"
         elif r["source"] not in ("Reviewed", "Saved rule", "Statement"):
             status = "Review"
         r.update(
@@ -365,6 +375,36 @@ def snapshot(company, bank, parsed, port):
         raise
 
 
+def prepare(journal, parsed, company, bank, port, reviewed):
+    if parsed["issues"]:
+        raise ValueError("Resolve statement errors first.")
+    ledgers, books = snapshot(company, bank, parsed, port)
+    fresh, _ = review(
+        parsed,
+        company,
+        bank,
+        ledgers,
+        [],
+        journal,
+        books,
+        {i: r.get("parts", r["ledger"]) for i, r in enumerate(reviewed)},
+        {r["id"]: decision_key(r["possible"]) for r in reviewed if r.get("distinct")},
+    )
+    if len(fresh) != len(reviewed):
+        raise ValueError("Statement changed.")
+    queue = []
+    for r, old in zip(fresh, reviewed):
+        if old["status"] != "Ready":
+            continue
+        if r["id"] != old["id"] or r["kind"] != old["kind"] or r["status"] != "Ready":
+            raise ValueError(f"Row {r['row']} changed. Check in Tally again.")
+        queue.append((r, tally.vouchers(company, bank, [r])))
+    if not queue:
+        raise ValueError("No rows ready for posting.")
+    check_bills([r for r, _ in queue], company, port)
+    return queue
+
+
 def post(
     journal, parsed, company, bank, port, reviewed, cancel, progress=lambda *_: None
 ):
@@ -378,41 +418,16 @@ def post(
     log("Started", str(len(reviewed)) + " rows")
     sent = 0
     try:
-        ledgers, books = snapshot(company, bank, parsed, port)
-        fresh, _ = review(
-            parsed,
-            company,
-            bank,
-            ledgers,
-            [],
-            journal,
-            books,
-            {i: r["ledger"] for i, r in enumerate(reviewed)},
-            {
-                r["id"]: decision_key(r["possible"])
-                for r in reviewed
-                if r.get("distinct")
-            },
-        )
-        if len(fresh) != len(reviewed):
-            raise ValueError("Statement changed.")
-        queue = []
-        for r, old in zip(fresh, reviewed):
-            if old["status"] != "Ready":
-                continue
-            if (
-                r["id"] != old["id"]
-                or r["kind"] != old["kind"]
-                or r["status"] != "Ready"
-            ):
-                raise ValueError(f"Row {r['row']} changed. Check in Tally again.")
-            queue.append((r, tally.vouchers(company, bank, [r])))
-        if not queue:
-            raise ValueError("No rows ready for posting.")
+        queue = prepare(journal, parsed, company, bank, port, reviewed)
         for r, payload in queue:
             if cancel.is_set():
                 break
             detail = f"Row {r['row']} · {r['date']} · {r['amount']} · {r['ledger']}"
+            if r.get("parts"):
+                check_bills([r], company, port)
+                detail += " / " + str(r["parts"])
+            if cancel.is_set():
+                break
             log("Sending", detail, r["id"], "pending")
             try:
                 confirmation = tally.send(payload, port)
@@ -424,7 +439,8 @@ def post(
                     day = tally.bank_entries(company, bank, r["date"], r["date"], port)
                     hits = [v for v in day if ref.casefold() in norm(v["description"])]
                     verified = (
-                        len(hits) == 1
+                        not r.get("parts")
+                        and len(hits) == 1
                         and hits[0]["amount"] == r["amount"]
                         and hits[0]["date"] == r["date"]
                         and norm(hits[0]["ledger"]) == norm(r["ledger"])
@@ -518,3 +534,120 @@ def create_approved(journal, company, bank, port, approved, cancel):
             raise
         journal.log(batch, company, bank, "Created ledger", name + " / " + group)
     return tally.collection("Ledger", company, port)
+
+
+def allocation(parts, row, bank, ledgers):
+    """Signed counter entries. Positive is credit in Tally's XML."""
+    if not parts or len(parts) > 100:
+        raise ValueError("Use 1 to 100 allocation lines.")
+    result = []
+    for ledger, value, bill in parts:
+        ledger, bill = ledger.strip(), bill.strip()
+        if not ledger or norm(ledger) == norm(bank) or ledger not in ledgers:
+            raise ValueError(f"Select an existing counter-ledger in Tally ({ledger}).")
+        group = norm(ledgers[ledger])
+        if group in BANKS | CASH:
+            raise ValueError("Use Edit ledger for a single Contra transfer.")
+        if bill and group not in {"sundry debtors", "sundry creditors"}:
+            raise ValueError("Select a direct debtor or creditor for a bill.")
+        if not re.fullmatch(
+            r"-?[0-9]{1,14}(?:[.][0-9]{1,2})?", str(value)
+        ) or not Decimal(value):
+            raise ValueError("Enter a nonzero amount with up to two decimal places.")
+        for prior, part, ref in result:
+            if prior == ledger and (
+                part * Decimal(value) < 0 or bool(ref) != bool(bill) or ref == bill
+            ):
+                raise ValueError(
+                    "Use one line per ledger or distinct bills with the same direction."
+                )
+        result.append((ledger, Decimal(value), bill))
+    if sum(v for _, v, _ in result) != Decimal(row["amount"]):
+        raise ValueError("Signed allocations must equal the statement amount exactly.")
+    return result
+
+
+def check_bills(rows, company, port):
+    used = defaultdict(Decimal)
+    for row in rows:
+        for ledger, value, bill in row.get("parts", []):
+            if bill:
+                k = ledger, bill
+                if used[k] * value < 0:
+                    raise ValueError(
+                        "Opposing allocations to the same bill require review."
+                    )
+                used[k] += value
+    if used:
+        available = tally.outstanding(company, port)
+        for key, value in used.items():
+            balance = available.get(key, Decimal(0))
+            if balance * value >= 0 or abs(value) > abs(balance):
+                raise ValueError(
+                    f"Check outstanding balance and direction for {key[0]} / {key[1]} before posting."
+                )
+
+
+def preview(rows, company, bank, issues, connected):
+    lines = [
+        f"{company} / {bank}",
+        "Read only · No vouchers sent",
+        (
+            "Existing entries checked"
+            if connected
+            else "Offline · duplicates and ledger groups unverified"
+        ),
+        *issues,
+    ]
+    totals = Counter()
+    for r in rows:
+        lines.append(
+            f"\n{r['sheet']} row {r['row']} · {r['date']} · {r['status']} · BB-{r['id'][:12]}"
+        )
+        if r["status"] != "Ready":
+            continue
+        amount = Decimal(r["amount"])
+        totals[r["kind"]] += abs(amount)
+        lines.append(f"{r['kind']} · {r['description']} · {r['reference']}")
+        for ledger, v, bill in [
+            (bank, -amount, ""),
+            *r.get("parts", [(r["ledger"], amount, "")]),
+        ]:
+            lines.append(f"  {'Dr' if v<0 else 'Cr'} {abs(v):,.2f}   {ledger}  {bill}")
+    lines.insert(
+        2,
+        "Ready totals (INR)  " + "   ".join(f"{k} {v:,.2f}" for k, v in totals.items()),
+    )
+    if issues:
+        lines.insert(1, "BLOCKED · Resolve file issues before export or posting.")
+    return "\n".join(lines)
+
+
+def draft_key(company, bank, rows):
+    ids = [fingerprint(company, bank, r) for r in rows]
+    return (
+        "draft-" + hashlib.sha256(json.dumps([company, bank, ids]).encode()).hexdigest()
+    )
+
+
+def restore_draft(journal, company, bank, rows, ledgers):
+    raw = journal.setting(draft_key(company, bank, rows))
+    if not raw:
+        raise ValueError("No saved edits for this company, bank and statement order.")
+    edits = {}
+    for index, value in json.loads(raw).items():
+        i = int(index)
+        if rows[i]["status"] in (
+            "Pending",
+            "Posted",
+            "In Tally",
+            "Check history",
+            "Repeated",
+        ):
+            continue
+        edits[i] = (
+            allocation(value, rows[i], bank, ledgers)
+            if isinstance(value, list)
+            else value
+        )
+    return edits

@@ -6,7 +6,7 @@ from tkinter import filedialog, messagebox, simpledialog
 from widgets import *
 import tally, engine as e
 from engine import DB
-from statement import display_date
+from statement import display_date, balance_summary
 
 SAMPLE = Path(__file__).with_name("static") / "sample.xlsx"
 GUIDE = """Open your company in TallyPrime. On the same PC, go to F1 (Help) → Settings → Connectivity → Client/Server Configuration.
@@ -16,7 +16,10 @@ Choose Both or Server under “TallyPrime acts as”. Use port 9000 or the port 
 If Connectivity is missing, try Exchange → Data Synchronization. Save the settings and keep your company open. Lakeside reads Tally XML directly and retries automatically."""
 
 
-class Desktop:
+from workspace import ReviewTools, templates
+
+
+class Desktop(ReviewTools):
     def __init__(self, root, journal, testing=False):
         self.root = root
         self.j = journal
@@ -55,7 +58,7 @@ class Desktop:
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
         brand = frame(side, NAV)
-        brand.pack(fill="x", pady=(25, 34), padx=16)
+        brand.pack(fill="x", pady=(18, 18), padx=16)
         logo = tk.Canvas(brand, width=30, height=30, bg=NAV, highlightthickness=0)
         logo.pack(side="left")
         logo.create_line(2, 24, 2, 6, 14, 20, 26, 6, 26, 24, fill="#7EE1C5", width=3)
@@ -70,7 +73,7 @@ class Desktop:
                 "#FFFFFF" if active else "#D1DFEC",
                 active,
                 padx=16,
-                pady=12,
+                pady=5,
                 cursor="hand2",
                 takefocus=True,
             )
@@ -83,15 +86,19 @@ class Desktop:
                 b.bind(ev, lambda _: self.idle_call(fn))
 
         nav("Statement", self.all_rows, True)
+        nav("Dry run", self.dry_run)
+        nav("Split / Bills", self.split)
+        nav("Review drafts", self.drafts)
         nav("Ledger rules", self.manage_rules)
         nav("Reconciliation", self.reconcile)
         nav("Activity log", self.activity)
-        frame(side, "#32485C", height=1).pack(fill="x", padx=20, pady=19)
+        frame(side, "#32485C", height=1).pack(fill="x", padx=20, pady=10)
+        nav("Diagnostics", self.diagnose)
         nav("Connection", self.setup)
         nav("Tally import log", self.tally_log)
-        nav("Map columns", self.mapping)
+        nav("Map / Templates", self.mapping)
         nav("Open example", lambda: self.load(SAMPLE))
-        label(side, "Desktop   /   1.3.4", 12, "#A9BED1").pack(
+        label(side, "Desktop   /   1.6.0", 12, "#A9BED1").pack(
             side="bottom", padx=20, pady=22, anchor="w"
         )
         self.badge = label(side, "Checking Tally…", 13, "#9ADCC7", True, cursor="hand2")
@@ -365,6 +372,7 @@ class Desktop:
         self.rules = []
         self.auto.set(False)
         self.extra = []
+        self.render()
         self.filename.config(text=path.name)
         self.filter.current(0)
         self.search.delete(0, "end")
@@ -622,7 +630,11 @@ class Desktop:
                     r["description"],
                     rupees(-value) if value < 0 else "",
                     rupees(value) if value > 0 else "",
-                    r["ledger"] or "Choose ledger",
+                    (
+                        (f"{len(r['parts'])} allocations · " + r["ledger"])
+                        if r.get("parts")
+                        else r["ledger"] or "Choose ledger"
+                    ),
                     r["kind"],
                     status,
                 ),
@@ -658,6 +670,12 @@ class Desktop:
                 "Select one or more rows first. Double-click a row to edit."
             )
         r = self.rows[ids[0]]
+        if any(self.rows[i].get("parts") for i in ids):
+            if not messagebox.askyesno(
+                "Replace allocation",
+                "Applying a single ledger removes the selected splits and bill references. Continue?",
+            ):
+                return
         if r["status"] == "Pending":
             return self.pending()
         if any(
@@ -856,7 +874,11 @@ class Desktop:
                 def done(items):
                     self.set_ledgers(items)
                     for i, r in enumerate(self.rows):
-                        if r["ledger"] in chosen and r["ledger"] in items:
+                        if (
+                            not r.get("parts")
+                            and r["ledger"] in chosen
+                            and r["ledger"] in items
+                        ):
                             self.edits[i] = r["ledger"]
                     self.rebuild()
                     self.say(
@@ -1110,7 +1132,14 @@ class Desktop:
             f"{min(r['date'] for r in self.rows)} to {max(r['date'] for r in self.rows)}",
             f"Matched {sum(r['match'] for r in self.rows)} of {len(self.rows)} statement entries   ·   {len(self.extra)} unmatched in Tally",
             f"Net movement   ·   Statement {rupees(net)}    Tally {rupees(book)}    Difference {rupees(net-book)}",
-            "Movement only. Equal totals can still contain unmatched entries.",
+            balance_summary(self.rows),
+            "Tally comparison covers movement only. Equal totals can still contain unmatched entries.",
+            "\nSuggested clearance dates · verify before entering in Tally",
+            *[
+                f"{r['date']} · row {r['row']} · {r['amount']} · {r['reference']}"
+                for r in self.rows
+                if r["match"]
+            ],
             "\nStatement exceptions",
         ]
         lines.extend(
@@ -1168,7 +1197,7 @@ class Desktop:
     def mapping(self):
         if not self.path:
             return self.say("Select a file with Open statement first.")
-        d = dialog(self.root, "Map columns", 630, 560)
+        d = dialog(self.root, "Map columns", 670, 620)
         p = panel(d)
         label(p, "Map spreadsheet columns", 21, bold=True).pack(fill="x")
         label(
@@ -1183,6 +1212,7 @@ class Desktop:
         for i, (key, name) in enumerate(
             [
                 ("header", "Header row"),
+                ("sheet", "Sheet (optional)"),
                 ("date", "Date"),
                 ("description", "Narration"),
                 ("out", "Debit"),
@@ -1199,7 +1229,9 @@ class Desktop:
             )
             fields[key] = ttk.Entry(form, width=9)
             fields[key].grid(row=i // 2, column=i % 2 * 2 + 1, padx=8)
-        fields["header"].insert(0, "1")
+        fields["header"].insert(
+            0, str(next(iter((self.data or {}).get("headers", {}).values()), 1))
+        )
         month_first = tk.BooleanVar()
         check(
             p,
@@ -1211,16 +1243,12 @@ class Desktop:
             p, "Positive amounts are receipts and negative amounts are payments", signed
         ).pack(fill="x", pady=12)
 
-        def apply():
-            mapping = {k: v.get().strip() for k, v in fields.items()}
-            mapping["signed"] = signed.get()
-            mapping["month_first"] = month_first.get()
-            d.destroy()
-            self.load(self.path, mapping)
-
-        button(p, "Apply mapping", apply, True).pack(side="right")
+        templates(self, d, p, fields, month_first, signed)
 
     def export(self):
+        if self.dest() != self.scope:
+            self.target()
+            return self.say("Destination changed. Review again before export.")
         if not all(self.dest()):
             return self.say("Enter your company and bank ledger first.")
         batch = [r for r in self.rows if r["status"] == "Ready"]
@@ -1236,6 +1264,18 @@ class Desktop:
             + f"Export {len(batch)} ready rows out of {len(self.rows)}? Manual imports are outside the local posting history.",
         ):
             return
+        if any(r.get("parts") for r in batch) and any(
+            ref for r in batch for _, _, ref in r.get("parts", [])
+        ):
+            c, b = self.dest()
+            return self.worker(
+                lambda: e.check_bills(batch, c, self.port),
+                lambda _: None if self.cancel.is_set() else self.write_xml(batch),
+                "Checking bill references…",
+            )
+        self.write_xml(batch)
+
+    def write_xml(self, batch):
         path = filedialog.asksaveasfilename(
             initialfile="Lakeside.xml", defaultextension=".xml"
         )
@@ -1245,6 +1285,9 @@ class Desktop:
             self.say(f"Exported {len(batch)} vouchers.")
 
     def send(self, auto=False):
+        if self.dest() != self.scope:
+            self.target()
+            return self.say("Destination changed. Review again before posting.")
         if self.path == SAMPLE:
             return messagebox.showinfo(
                 "Example", "Use XML export for this sample. Live posting is disabled."
@@ -1258,6 +1301,22 @@ class Desktop:
             return self.say("No entries are ready to post.")
         c, b = self.dest()
         port = self.port
+        years = sorted(
+            {
+                int(r["date"][:4]) - (int(r["date"][5:7]) < 4)
+                for r in self.rows
+                if r["status"] == "Ready"
+            }
+        )
+        if len(years) > 1:
+            if auto:
+                self.pause.set(True)
+                return self.say("Multiple financial years. Review and post manually.")
+            if not messagebox.askyesno(
+                "Multiple financial years",
+                f"Entries span April–March years starting in {years}. Verify the open company period. Continue?",
+            ):
+                return
         if not auto and not messagebox.askyesno(
             "Post vouchers",
             f"{c}  /  {b}\n\nPost all {n} ready entries, including filtered rows? {len(self.rows)-n} other rows will be skipped.\n\nCancel run stops future entries and keeps confirmed vouchers.",
@@ -1321,6 +1380,16 @@ def main():
             assert gui.actions[2].winfo_ismapped() and not gui.actions[2].instate(
                 ["disabled"]
             )
+            for fn in (gui.mapping, gui.dry_run):
+                fn()
+                root.update()
+                root.grab_current().destroy()
+            gui.tree.selection_set("1")
+            gui.ledgers = {"Fees": "Indirect Expenses"}
+            for fn in (gui.split, gui.drafts):
+                fn()
+                root.update()
+                root.grab_current().destroy()
             gui.pending()
             root.update()
             d = root.grab_current()

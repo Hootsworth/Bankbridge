@@ -128,11 +128,26 @@ def vouchers(company, bank, rows):
         if row["balance"]:
             note += " | Balance: " + row["balance"]
         add(v, "NARRATION", note + " | BB-" + row["id"][:12])
-        for ledger, value in [(bank, -amount), (row["ledger"], amount)]:
+        parts = row.get("parts") or [(row["ledger"], amount, "")]
+        if sum(Decimal(x[1]) for x in parts) != amount:
+            raise ValueError("Unbalanced voucher")
+        groups = {}
+        for ledger, value, bill in [(bank, -amount, ""), *parts]:
+            groups.setdefault(ledger, []).append((Decimal(value), bill))
+        for ledger, lines in groups.items():
+            value = sum(x for x, _ in lines)
+            if not value or any(x * value <= 0 for x, _ in lines):
+                raise ValueError("Combine opposing lines within each ledger.")
             entry = add(v, "ALLLEDGERENTRIES.LIST")
             add(entry, "LEDGERNAME", ledger)
             add(entry, "ISDEEMEDPOSITIVE", "Yes" if value < 0 else "No")
             add(entry, "AMOUNT", f"{value:.2f}")
+            for portion, bill in lines:
+                if bill:
+                    alloc = add(entry, "BILLALLOCATIONS.LIST")
+                    add(alloc, "NAME", bill)
+                    add(alloc, "BILLTYPE", "Agst Ref")
+                    add(alloc, "AMOUNT", f"{portion:.2f}")
     return encode(root)
 
 
@@ -541,3 +556,39 @@ def bank_entries(company, bank, start, end, port):
         raise VoucherReadError(
             f"Duplicate check paused for {bank} ({start} to {end}).\n{detail}"
         ) from exc
+
+
+def outstanding(company, port):
+    """Read outstanding bills without interpolating user text into TDL formulas."""
+    root, _, desc = envelope("Export", company)
+    col = add(
+        add(add(desc, "TDL"), "TDLMESSAGE"),
+        "COLLECTION",
+        NAME="BridgeCollection",
+        ISINITIALIZE="Yes",
+    )
+    add(col, "TYPE", "Bill")
+    add(col, "NATIVEMETHOD", "Name, LedgerName, Parent, ClosingBalance, BillDate")
+    result = request(encode(root), port)
+    collection_node = result.find(".//COLLECTION")
+    if collection_node is None:
+        raise ValueError("Tally did not return an outstanding bill collection.")
+    bills = {}
+    for item in collection_node:
+        party = _field(item, "LEDGERNAME") or _field(item, "PARENT")
+        ref = _field(item, "NAME") or item.get("NAME")
+        raw = _field(item, "CLOSINGBALANCE").replace(",", "")
+        if (
+            item.tag != "BILL"
+            or not party
+            or not ref
+            or not re.fullmatch(r"[+-]?\d+(?:\.\d+)?", raw)
+        ):
+            raise ValueError(
+                "Incomplete bill response. Check bill-wise settings and outstanding reports in Tally."
+            )
+        key = party, ref
+        if key in bills:
+            raise ValueError(f"Ambiguous bill reference for {party}: {ref}")
+        bills[key] = Decimal(raw)
+    return bills

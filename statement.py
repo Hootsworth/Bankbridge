@@ -187,6 +187,8 @@ def parse(data, mapping=None):
             raise ValueError(
                 "Map date, narration and either debit and credit or amount"
             )
+        if "amount" in mapped and ("out" in mapped or "in" in mapped):
+            raise ValueError("Choose one amount layout only.")
         if len(set(mapped.values())) != len(mapped):
             raise ValueError("Use different columns for each field")
     result = []
@@ -196,7 +198,10 @@ def parse(data, mapping=None):
     headers = {}
     count = 0
     for name, rows, epoch in sheets(data):
+        if mapping.get("sheet") and name != mapping["sheet"]:
+            continue
         previous = ()
+        mapped_header = None
         last_row = 0
         cols = None
         start = len(result)
@@ -212,8 +217,23 @@ def parse(data, mapping=None):
                 continue
             nonempty = True
             if mapping and i == int(mapping["header"]):
+                mapped_header = tuple(clean(x).casefold() for x in row)
+                if max(mapped.values()) >= len(row):
+                    raise ValueError(f"{name}: mapped columns exceed header width.")
+                if (
+                    mapping.get("signature")
+                    and list(mapped_header) != mapping["signature"]
+                ):
+                    raise ValueError(
+                        f"{name}: headings changed. Check the template or save a new one."
+                    )
                 cols = mapped
                 headers[name] = i
+                continue
+            if (
+                mapped_header
+                and tuple(clean(x).casefold() for x in row) == mapped_header
+            ):
                 continue
             if re.fullmatch(
                 r"(?i)(?:page\s*\d+\s*(?:(?:of|/)\s*\d+)?|[-_=* ]{4,})", line
@@ -414,15 +434,16 @@ def parse(data, mapping=None):
     )
 
 
+def balance(s):
+    suffix = re.search(r"(?i)(cr|dr)\.?$", s)
+    if not suffix:
+        return money(s)
+    n = money(s[: suffix.start()])
+    return -abs(n) if key(suffix[1]) == "dr" else n
+
+
 def check_balances(rows):
     """Check adjacent balances in chronological or reverse statement order."""
-
-    def balance(s):
-        suffix = re.search(r"(?i)(cr|dr)\.?$", s)
-        if not suffix:
-            return money(s)
-        n = money(s[: suffix.start()])
-        return -abs(n) if key(suffix[1]) == "dr" else n
 
     problems = []
     for r in rows:
@@ -447,3 +468,34 @@ def check_balances(rows):
         f"{r['sheet']} · row {r['row']} — running balance or date order mismatch"
         for r in min(errors, key=len)[:100]
     ]
+
+
+def balance_summary(rows):
+    """Infer endpoints only for a complete, unambiguous running balance chain."""
+    if (
+        not rows
+        or len({r["sheet"] for r in rows}) != 1
+        or any(r["balance"] in ("", "-", "--") for r in rows)
+    ):
+        return "Statement endpoints unavailable · need one sheet with complete running balances."
+    candidates = set()
+    for seq in (rows, rows[::-1]):
+        try:
+            if all(
+                a["date"] <= b["date"]
+                and balance(b["balance"]) - balance(a["balance"])
+                == Decimal(b["amount"])
+                for a, b in zip(seq, seq[1:])
+            ):
+                candidates.add(
+                    (
+                        balance(seq[0]["balance"]) - Decimal(seq[0]["amount"]),
+                        balance(seq[-1]["balance"]),
+                    )
+                )
+        except (ValueError, InvalidOperation):
+            break
+    if len(candidates) != 1:
+        return "Statement endpoints unclear · check balance sequence."
+    opening, closing = candidates.pop()
+    return f"Statement only · inferred opening {opening:,.2f}    closing {closing:,.2f}"
