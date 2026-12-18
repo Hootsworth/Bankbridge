@@ -1,0 +1,6 @@
+[
+  {"ref":"OPEN-1","date":"2026-04-01","memo":"Capital introduced","lines":[["Bank","Dr","50000"],["Capital","Cr","50000"]]},
+  {"ref":"INV-1","date":"2026-04-05","memo":"Design services","lines":[["Receivables","Dr","12000"],["Services","Cr","12000"]]},
+  {"ref":"REC-1","date":"2026-04-10","memo":"Part payment of INV-1","lines":[["Bank","Dr","8000"],["Receivables","Cr","8000"]]},
+  {"ref":"PAY-1","date":"2026-04-15","memo":"Studio rent","lines":[["Rent","Dr","3000"],["Bank","Cr","3000"]]}
+]

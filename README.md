@@ -1,4 +1,10 @@
-# Lakeside Desktop 1.9.0
+# Lakeside
+
+[Independent accounting roadmap](ROADMAP.md) · [Standalone Books developer preview](BOOKS.md) · [Apache-2.0 licence](LICENSE)
+
+Lakeside is building an open-source, offline-first accounting system. The current desktop release works alongside TallyPrime. The standalone ledger is an early source-only experiment for fictional data.
+
+## Lakeside Desktop 1.9.0
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 

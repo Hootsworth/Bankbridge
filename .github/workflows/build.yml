@@ -44,14 +44,14 @@ jobs:
             python -m PyInstaller "${args[@]}" --onefile app.py
             xvfb-run -a python smoke.py dist/Lakeside
           fi
-          cp README.md dist/
+          cp README.md LICENSE ROADMAP.md BOOKS.md dist/
           cd dist
           if [[ "$RUNNER_OS" = Windows ]]; then
-            python -m zipfile -c Lakeside-Windows-x64.zip Lakeside.exe README.md
+            python -m zipfile -c Lakeside-Windows-x64.zip Lakeside.exe README.md LICENSE ROADMAP.md BOOKS.md
           elif [[ "$RUNNER_OS" = macOS ]]; then
-            tar -czf Lakeside-${{ matrix.platform }}.tar.gz Lakeside.app README.md
+            tar -czf Lakeside-${{ matrix.platform }}.tar.gz Lakeside.app README.md LICENSE ROADMAP.md BOOKS.md
           else
-            tar -czf Lakeside-${{ matrix.platform }}.tar.gz Lakeside README.md
+            tar -czf Lakeside-${{ matrix.platform }}.tar.gz Lakeside README.md LICENSE ROADMAP.md BOOKS.md
           fi
       - uses: actions/upload-artifact@v4
         with:

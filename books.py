@@ -1,0 +1,277 @@
+"""Experimental standalone INR books. No imports from the Tally integration."""
+
+import argparse
+from contextlib import contextmanager, closing
+from datetime import date
+import json
+from pathlib import Path
+import re
+import sqlite3
+import unicodedata
+
+GROUPS = ("asset", "liability", "equity", "income", "expense")
+APP_ID = 0x4C53424B
+
+
+def label(value):
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value) > 256
+        or any(ord(c) < 32 for c in value)
+    ):
+        raise ValueError("Use a nonempty name or reference of up to 256 characters.")
+    return unicodedata.normalize("NFC", value.strip())
+
+
+def key(value):
+    return " ".join(label(value).casefold().split())
+
+
+def iso(value):
+    if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
+        raise ValueError("Use YYYY-MM-DD")
+    return value
+
+
+def amount(value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[0-9]{1,14}(?:\.[0-9]{1,2})?", value
+    ):
+        raise ValueError("Use a positive INR string with at most two decimal places.")
+    whole, _, fraction = value.partition(".")
+    paise = int(whole) * 100 + int(fraction.ljust(2, "0"))
+    if paise == 0:
+        raise ValueError("Zero-value entries are not allowed.")
+    return paise
+
+
+def rupees(paise):
+    return ("-" if paise < 0 else "") + f"{abs(paise)//100}.{abs(paise)%100:02d}"
+
+
+def create(path, company, start):
+    """Create one new file per company. Never initialize over an existing database."""
+    company, start = label(company), iso(start)
+    path = Path(path)
+    path.touch(mode=0o600, exist_ok=False)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript(
+            f"""
+        BEGIN IMMEDIATE;
+        PRAGMA application_id={APP_ID};
+        PRAGMA user_version=1;
+        CREATE TABLE company(name TEXT NOT NULL,start TEXT NOT NULL,closed TEXT);
+        CREATE TABLE accounts(code TEXT PRIMARY KEY,name TEXT NOT NULL,category TEXT NOT NULL);
+        CREATE TABLE journal(
+            seq INTEGER PRIMARY KEY, ref TEXT UNIQUE NOT NULL, day TEXT NOT NULL,
+            memo TEXT NOT NULL, lines TEXT NOT NULL,
+            reversal TEXT UNIQUE REFERENCES journal(ref),
+            recorded TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+        );
+        CREATE TRIGGER immutable_update BEFORE UPDATE ON journal BEGIN SELECT RAISE(ABORT,'Use reversal'); END;
+        CREATE TRIGGER immutable_delete BEFORE DELETE ON journal BEGIN SELECT RAISE(ABORT,'Use reversal'); END;
+        """
+        )
+        db.execute("INSERT INTO company VALUES(?,?,NULL)", (company, start))
+
+
+@contextmanager
+def transaction(path, write=False):
+    uri = Path(path).resolve().as_uri() + ("?mode=rw" if write else "?mode=ro")
+    with closing(sqlite3.connect(uri, uri=True)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        if (
+            db.execute("PRAGMA application_id").fetchone()[0] != APP_ID
+            or db.execute("PRAGMA user_version").fetchone()[0] != 1
+        ):
+            raise ValueError("Expected a standalone Lakeside book, schema 1.")
+        yield db
+
+
+def account(path, name, category):
+    if category not in GROUPS:
+        raise ValueError("Unknown account category")
+    with transaction(path, True) as db:
+        db.execute(
+            "INSERT INTO accounts VALUES(?,?,?)", (key(name), label(name), category)
+        )
+
+
+def valid_date(db, day):
+    start, closed = db.execute("SELECT start,closed FROM company").fetchone()
+    if iso(day) < start or (closed and day <= closed):
+        raise ValueError("Date is before the start or in a locked period.")
+
+
+def lock(path, through):
+    with transaction(path, True) as db:
+        valid_date(db, through)
+        db.execute("UPDATE company SET closed=?", (through,))
+
+
+def _record(db, ref, day, memo, lines, reversal=None):
+    ref = key(ref)
+    memo = label(memo)
+    if (
+        len(lines) < 2
+        or len({code for code, _ in lines}) < 2
+        or sum(n for _, n in lines)
+    ):
+        raise ValueError(
+            "Use two or more distinct accounts and equal debits and credits."
+        )
+    payload = json.dumps(sorted(lines), ensure_ascii=False)
+    prior = db.execute(
+        "SELECT seq,day,memo,lines,reversal FROM journal WHERE ref=?", (ref,)
+    ).fetchone()
+    if prior:
+        if prior[1:] != (day, memo, payload, reversal):
+            raise ValueError("Reference already used for a different entry.")
+        return prior[0]
+    valid_date(db, day)
+    codes = {row[0] for row in db.execute("SELECT code FROM accounts")}
+    missing = {code for code, _ in lines} - codes
+    if missing:
+        raise ValueError("Unknown account: " + ", ".join(sorted(missing)))
+    return db.execute(
+        "INSERT INTO journal(ref,day,memo,lines,reversal) VALUES(?,?,?,?,?)",
+        (ref, day, memo, payload, reversal),
+    ).lastrowid
+
+
+def post(path, entries):
+    """One atomic batch. Debits are positive paise, credits negative."""
+    ids = []
+    with transaction(path, True) as db:
+        for entry in entries:
+            lines = []
+            for name, side, value in entry["lines"]:
+                if side not in ("Dr", "Cr"):
+                    raise ValueError("Use Dr or Cr.")
+                lines.append((key(name), amount(value) * (1 if side == "Dr" else -1)))
+            ids.append(_record(db, entry["ref"], entry["date"], entry["memo"], lines))
+        if not ids:
+            raise ValueError("Empty batch")
+    return ids
+
+
+def reverse(path, original, ref, day, reason):
+    with transaction(path, True) as db:
+        original = key(original)
+        row = db.execute(
+            "SELECT day,lines,reversal FROM journal WHERE ref=?", (original,)
+        ).fetchone()
+        if not row or row[2] or iso(day) < row[0]:
+            raise ValueError("Choose an original entry on or before the reversal date.")
+        lines = [(code, -n) for code, n in json.loads(row[1])]
+        return _record(db, ref, day, reason, lines, original)
+
+
+def report(path, through):
+    with transaction(path) as db:
+        company, start, closed = db.execute("SELECT * FROM company").fetchone()
+        if iso(through) < start:
+            raise ValueError("Report predates this book")
+        accounts = {
+            code: (name, group)
+            for code, name, group in db.execute("SELECT * FROM accounts ORDER BY code")
+        }
+        totals = {code: 0 for code in accounts}
+        journal = []
+        for seq, ref, dt, memo, raw, rev, stamp in db.execute(
+            "SELECT * FROM journal WHERE day<=? ORDER BY day,seq", (through,)
+        ):
+            lines = json.loads(raw)
+            if sum(v for _, v in lines):
+                raise ValueError(f"Damaged entry {seq}")
+            for code, n in lines:
+                totals[code] += n
+            journal.append(
+                dict(
+                    sequence=seq,
+                    reference=ref,
+                    date=dt,
+                    memo=memo,
+                    reverses=rev,
+                    recorded_utc=stamp,
+                    lines=[
+                        [accounts[c][0], "Dr" if n > 0 else "Cr", rupees(abs(n))]
+                        for c, n in lines
+                    ],
+                )
+            )
+        groups = {g: 0 for g in GROUPS}
+        trial = []
+        for code, n in totals.items():
+            name, group = accounts[code]
+            groups[group] += n
+            trial.append(
+                dict(
+                    account=name,
+                    category=group,
+                    debit=rupees(max(0, n)),
+                    credit=rupees(max(0, -n)),
+                )
+            )
+        profit = -groups["income"] - groups["expense"]
+        if sum(groups.values()):
+            raise ValueError("Trial balance mismatch")
+        return dict(
+            company=company,
+            start=start,
+            through=through,
+            locked_through=closed,
+            trial_balance=trial,
+            income=rupees(-groups["income"]),
+            expenses=rupees(groups["expense"]),
+            profit_since_start=rupees(profit),
+            assets=rupees(groups["asset"]),
+            liabilities=rupees(-groups["liability"]),
+            equity_including_profit=rupees(-groups["equity"] + profit),
+            journal=journal,
+        )
+
+
+def main():
+    cli = argparse.ArgumentParser(
+        description="Experimental standalone INR books. Use sample data only."
+    )
+    cli.add_argument("file")
+    commands = cli.add_subparsers(dest="command", required=True)
+    for cmd, fields in (
+        ("create", "company start"),
+        ("account", "name category"),
+        ("post", "batch"),
+        ("reverse", "original reference date reason"),
+        ("report", "through"),
+        ("lock", "through"),
+    ):
+        sub = commands.add_parser(cmd)
+        for field in fields.split():
+            sub.add_argument(field)
+    args = vars(cli.parse_args())
+    path = args.pop("file")
+    cmd = args.pop("command")
+    try:
+        if cmd == "post":
+            result = post(
+                path, json.loads(Path(args["batch"]).read_text(encoding="utf-8"))
+            )
+        else:
+            result = {
+                "create": create,
+                "account": account,
+                "reverse": reverse,
+                "report": report,
+                "lock": lock,
+            }[cmd](path, *args.values())
+        if result is not None:
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as exc:
+        cli.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()
