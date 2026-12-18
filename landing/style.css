@@ -72,3 +72,4 @@ footer .brand{font-size:19px}
 main>*,section>*,.platforms>*{min-width:0}
 @media(max-width:900px){header,main,section,footer{width:88vw}main,#workflow,#faq,.platforms{grid-template-columns:minmax(0,1fr)}.print{max-width:88vw}}
 @media(max-width:640px){.tabs button{padding:8px 9px}}
+@media(max-width:640px){.tabs{display:flex;justify-content:space-between}.tabs button{padding:8px 5px}}

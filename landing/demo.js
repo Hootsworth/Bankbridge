@@ -1,7 +1,8 @@
 const views=[
  [['Narration','Debit','Credit'],['NEFT / Lotus Stores','—','₹22,500'],['UPI / Paper & Ink','₹1,250','—'],['Bank charges','₹35.40','—']],
- [['Ledger','Voucher','Amount'],['Lotus Stores','Receipt','₹22,500'],['Paper & Ink','Payment','₹1,250'],['Bank charges','Payment','₹35.40']],
- [['Lotus Stores','Debit','Credit'],['Bank','₹22,500','—'],['Bill LS-104','—','₹15,000'],['Bill LS-108','—','₹7,500']]
+ [['Lotus Stores','Invoice','Applied'],['04 Apr','LS-104','₹15,000'],['09 Apr','LS-108','₹7,500'],['Total','','₹22,500']],
+ [['Invoice','Books','GSTR-1'],['LS-104','₹15,000','₹15,000'],['LS-108','₹7,500','Missing'],['Difference','','₹7,500']],
+ [['Entry','Repeat','Next due'],['Office rent','Monthly','01 May'],['Cleaning','Weekly','04 May'],['Maintenance','Quarterly','01 Jul']]
 ]
 const buttons=document.querySelectorAll('.tabs button')
 function show(index){
