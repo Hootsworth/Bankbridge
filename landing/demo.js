@@ -1,8 +1,8 @@
 const views=[
- [['Narration','Debit','Credit'],['NEFT / Lotus Stores','—','₹22,500'],['UPI / Paper & Ink','₹1,250','—'],['Bank charges','₹35.40','—']],
- [['Lotus Stores','Invoice','Applied'],['04 Apr','LS-104','₹15,000'],['09 Apr','LS-108','₹7,500'],['Total','','₹22,500']],
- [['Invoice','Books','GSTR-1'],['LS-104','₹15,000','₹15,000'],['LS-108','₹7,500','Missing'],['Difference','','₹7,500']],
- [['Entry','Repeat','Next due'],['Office rent','Monthly','01 May'],['Cleaning','Weekly','04 May'],['Maintenance','Quarterly','01 Jul']]
+ [['Bank','Debit','Credit'],['Opening capital','₹50,000','—'],['Customer receipt','₹8,000','—'],['Studio rent','—','₹3,000'],['Closing balance','₹55,000','—']],
+ [['Ledger','Debit','Credit'],['Bank','₹55,000','—'],['Receivables','₹4,000','—'],['Rent','₹3,000','—'],['Capital','—','₹50,000'],['Sales','—','₹12,000'],['Total','₹62,000','₹62,000']],
+ [['Ledger','INR'],['Sales','₹12,000'],['Rent expense','₹3,000'],['Net profit','₹9,000']],
+ [['Assets','INR'],['Bank','₹55,000'],['Receivables','₹4,000'],['Total assets','₹59,000'],['Liabilities','₹0'],['Capital + earnings','₹59,000']]
 ]
 const buttons=document.querySelectorAll('.tabs button')
 function show(index){
