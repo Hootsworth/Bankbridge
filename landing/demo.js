@@ -7,7 +7,8 @@ const views=[
  [['Assets','INR'],['Bank','₹55,000'],['Receivables','₹4,000'],['Total assets','₹59,000'],['Liabilities','₹0'],['Capital + earnings','₹59,000']],
  [['May projection','INR'],['April closing cash','₹55,000'],['Assumed rent','−₹3,000'],['Expected collection','₹0'],['Projected cash','₹52,000']],
  [['Outward supplies','Base amount'],['Books','₹12,000'],['GSTR-1','₹11,800'],['1A change','—'],['Revised total','₹11,800'],['Difference','₹200']],
- [['Notebook carton','Quantity','Cost'],['Received','10','₹100'],['Sold','0','₹0'],['In stock','10','₹100']]
+ [['Notebook carton','Quantity','Cost'],['Received','10','₹100'],['Sold','0','₹0'],['In stock','10','₹100']],
+ [['Control','Value','Status'],['Ledger ID','LDG-A1B2C3D4E5F6','Immutable'],['Display name','Old Client','Active'],['Journal lines rewritten','0','Protected'],['Audit chain & signature','Ed25519 valid','Verified']]
 ]
 const buttons=document.querySelectorAll('.tabs button')
 function show(index){
@@ -60,6 +61,21 @@ function show(index){
    table.rows[5].cells[1].textContent=include?'₹0':'₹200'
    toggle.textContent=include?'Show original figures':'Include GSTR-1A amendment'
    toggle.setAttribute('aria-pressed',String(include))
+  }
+  region.append(toggle)
+ }
+ if(index===9){
+  const toggle=document.createElement('button')
+  toggle.type='button'
+  toggle.textContent='Rename ledger & verify audit chain'
+  toggle.setAttribute('aria-pressed','false')
+  toggle.onclick=()=>{
+   const renamed=toggle.getAttribute('aria-pressed')==='false'
+   table.rows[2].cells[1].textContent=renamed?'Renamed Client':'Old Client'
+   table.rows[2].cells[2].textContent=renamed?'Alias kept':'Active'
+   table.rows[4].cells[2].textContent=renamed?'Chain extended':'Verified'
+   toggle.textContent=renamed?'Reset ledger name':'Rename ledger & verify audit chain'
+   toggle.setAttribute('aria-pressed',String(renamed))
   }
   region.append(toggle)
  }
