@@ -390,6 +390,12 @@ def cancel(path, ref, dt, reason):
         b.valid_date(db, dt)
         code = b.key(ref)
         kind, _, party, item, q, rate, parent, seq = lookup(db, code, dt)
+        import operations
+
+        if seq and operations.managed(db, seq):
+            raise ValueError(
+                "This is an operations document. Use the linked workflow for adjustments."
+            )
         reason = b.label(reason)
         if db.execute(
             "SELECT 1 FROM documents WHERE parent=? AND code NOT IN (SELECT code FROM cancellations)",

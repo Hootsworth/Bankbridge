@@ -210,6 +210,12 @@ def reverse(path, original, ref, day, reason):
         seq = db.execute("SELECT seq FROM journal WHERE ref=?", (original,)).fetchone()[
             0
         ]
+        import operations
+
+        if operations.managed(db, seq):
+            raise ValueError(
+                "Use the linked workflow for adjustments. A standalone reversal would leave its register out of balance."
+            )
         import commerce, documents
 
         if (

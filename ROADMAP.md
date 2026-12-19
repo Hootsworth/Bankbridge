@@ -6,7 +6,7 @@ Research baseline · 18 December 2026 · [Apache-2.0](LICENSE) · [Try the first
 
 **First customer.** An INR service firm with one company, one owner, a bookkeeper and an external accountant. Start with a month of non-tax sample transactions. Add an Indian GST-registered service firm, a distributor, a manufacturer and a multi-branch employer in that order. An accountant signs off on the scope actually tested for each pilot.
 
-**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. Desktop 3.9 includes standalone Books for INR companies, local journal and voucher CSV entry, opening balances, grouped ledgers and financial reports. A1–A7 and B3 have partial or prototype coverage including dated allocations, roles, locks, history, encrypted backups, restore and year close. Independent review, recovery codes and signed audit exports remain open. The broader acceptance tests below remain the target. Tally Connect is separate.
+**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. Desktop 4.6 includes standalone Books for INR companies, local journal and voucher CSV entry, opening balances, grouped ledgers and financial reports. A1–A7 and B3 have partial or prototype coverage including dated allocations, roles, locks, history, encrypted backups, restore and year close. Independent review, recovery codes and signed audit exports remain open. The broader acceptance tests below remain the target. Tally Connect is separate.
 
 ## How we measure replacement
 
@@ -64,7 +64,11 @@ Compare [import formats](https://help.tallysolutions.com/import-data-from-xml-or
 | C7 | Cash flow, funds flow, projections, ratios, receivables risk and fixed-asset register with depreciation and disposal | Trace every forecast assumption separately from posted values. Asset roll-forward ties to the ledger. |
 | C8 | Financial year close, retained earnings, carry-forward, company split, consolidation and elimination entries | Opening balances match prior close. Cross-company sales eliminate without editing underlying companies. |
 
+**4.0–4.4 prototype** · C4 through C8 cover shift reconciliation, two-project allocations, two-decimal foreign invoices, cash and asset reporting, closed-year openings and two-book comparisons. See the [tested workflows and limitations](BOOKS.md).
+
 ## Stage D · India compliance
+
+**4.5–4.6 prototype** · D1 and D2 have partial coverage for accountant-configured rates and outward GST worksheets. Professional validation, complex supply cases and portal work remain open.
 
 Start research alongside A. Use the [GST setup guide](https://help.tallysolutions.com/set-up-gst-details-in-company/), [GST portal GSTR-2B guide](https://tutorial.gst.gov.in/userguide/returns/Manual_gstr2b.htm), [7.1 release notes](https://help.tallysolutions.com/tally-prime/release-notes-tally-prime/release-notes-tallyprime-7-1/) and [7.2 release notes](https://help.tallysolutions.com/release-notes-tallyprime-7-2/) for comparison. Freeze the applicable official schemas, effective dates and reviewed test cases separately for each return period. Vendor help alone cannot establish compliance.
 

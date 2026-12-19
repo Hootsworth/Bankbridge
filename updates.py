@@ -7,7 +7,7 @@ from tkinter import messagebox
 import certifi
 from engine import HOME
 
-VERSION = "3.9.0"
+VERSION = "4.6.0"
 ROOT = HOME / "updates"
 REPO = "Hootsworth/Bankbridge"
 LIMIT = 300 * 1024**2
@@ -221,7 +221,12 @@ def redirect():
         ) <= version(VERSION):
             return False
         folder = ROOT / name
-        if executable(folder).is_file() and (folder / "started").exists():
+        if (
+            not folder.is_symlink()
+            and executable(folder).resolve().is_relative_to(folder.resolve())
+            and executable(folder).is_file()
+            and (folder / "started").exists()
+        ):
             activate(folder)
             return True
     except (ValueError, OSError, RuntimeError):
@@ -245,6 +250,7 @@ class Updates:
         self.gui = gui
         self.root = gui.root
         self.queue = queue.Queue()
+        self.last_error = ""
         self.running = False
         self.pending = None
         self.installing = False
@@ -254,6 +260,7 @@ class Updates:
             "v" + VERSION,
             [
                 ("Check for updates", lambda: self.check(True)),
+                ("Update status", self.status),
                 ("Automatic downloads…", self.settings),
                 ("Restart to update", self.restart),
             ],
@@ -263,6 +270,23 @@ class Updates:
             self.root.after(500, self.poll)
             if FROZEN and not os.getenv("LAKESIDE_TEST_UPDATE"):
                 self.root.after(4000, self.periodic)
+
+    def status(self):
+        messagebox.showinfo(
+            "Update status",
+            f"Installed {VERSION} · automatic downloads {'off' if self.off.exists() else 'on'}\n"
+            + (
+                "Working…"
+                if self.running
+                else self.last_error
+                or (
+                    f"{self.pending[0]} ready. Choose Restart to update."
+                    if self.pending
+                    else "Use Check for updates to check GitHub now."
+                )
+            ),
+            parent=self.root,
+        )
 
     def periodic(self):
         self.root.after(8 * 60 * 60 * 1000, self.periodic)
@@ -329,6 +353,7 @@ class Updates:
                 return
             self.root.destroy()
             return
+        self.last_error = error or ""
         if error:
             if installing:
                 self.pending = None
@@ -340,6 +365,8 @@ class Updates:
                     parent=self.root,
                 )
         elif result:
+            if not manual and self.off.exists():
+                return
             self.pending = info
             self.menu.configure(text="Update ready")
             self.restart()

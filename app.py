@@ -1523,6 +1523,13 @@ def main():
                 archive, Path(home) / "restored.lakeside", "smoke backup test"
             )
             for action in (
+                gui.local.counter_sales,
+                gui.local.projects,
+                gui.local.foreign,
+                gui.local.cash_flows,
+                gui.local.assets,
+                gui.local.tax,
+                gui.local.split_year,
                 gui.local.documents,
                 gui.local.migrate,
                 gui.local.directory,

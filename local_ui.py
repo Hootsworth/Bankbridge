@@ -5,6 +5,7 @@ from tkinter import simpledialog
 from book_tools import BookTools
 from trade_ui import Trade
 from document_ui import Documents
+from operations_ui import Operations
 import controls as ctl
 import sqlite3
 from datetime import date
@@ -56,7 +57,7 @@ def checked(d, fn):
         messagebox.showerror("Check your entry", str(ex), parent=d)
 
 
-class BooksView(Documents, Trade, BookTools, tk.Frame):
+class BooksView(Operations, Documents, Trade, BookTools, tk.Frame):
     def __init__(self, root):
         super().__init__(root, bg=BG)
         self.root = root
@@ -260,6 +261,7 @@ class BooksView(Documents, Trade, BookTools, tk.Frame):
             side="right"
         )
         self.trade_menu(head)
+        self.ops_menu(head)
         label(head, company, 25, bold=True).pack(side="left")
         label(
             self,

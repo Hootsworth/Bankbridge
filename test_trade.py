@@ -215,7 +215,7 @@ class Updater(unittest.TestCase):
     def test_latest(self):
         name = u.asset(sys.platform, platform.machine())
         info = dict(
-            tag_name="v3.10.0",
+            tag_name="v4.10.0",
             draft=False,
             prerelease=False,
             assets=[
@@ -223,14 +223,14 @@ class Updater(unittest.TestCase):
                     name=name,
                     digest="sha256:" + "a" * 64,
                     size=200,
-                    browser_download_url=f"https://github.com/{u.REPO}/releases/download/v3.10.0/{name}",
+                    browser_download_url=f"https://github.com/{u.REPO}/releases/download/v4.10.0/{name}",
                 )
             ],
         )
         with patch.object(
             u, "fetch", lambda url: io.BytesIO(json.dumps(info).encode())
         ):
-            self.assertEqual(u.latest()[0], "3.10.0")
+            self.assertEqual(u.latest()[0], "4.10.0")
             info["assets"][0]["digest"] = None
             with self.assertRaisesRegex(ValueError, "blocked"):
                 u.latest()

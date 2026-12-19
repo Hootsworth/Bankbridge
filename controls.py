@@ -225,6 +225,20 @@ def allocate(path, code, bill, pay, value, day, undo=None, expected=None):
                 raise ValueError(
                     f"{left[2]} has ₹{b.rupees(left[-1])} open and {right[2]} has ₹{b.rupees(right[-1])} available. Enter at most ₹{b.rupees(limit)}."
                 )
+        import operations
+
+        payment_event = operations.managed(db, pay)
+        if payment_event and payment_event[0] == "Advance applied":
+            raise ValueError(
+                "This match is part of a posted advance journal. It cannot be removed separately."
+            )
+        if (
+            operations.managed(db, bill)
+            and operations.managed(db, bill)[0] == "FX invoice"
+        ):
+            raise ValueError(
+                "Use Foreign currency → Settle invoice so the foreign balance and exchange difference stay aligned."
+            )
         last = db.execute(
             "SELECT max(day) FROM allocations WHERE code=? AND (bill=? OR payment=?)",
             (code, bill, pay),

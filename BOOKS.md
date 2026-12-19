@@ -1,4 +1,4 @@
-# Lakeside Books 3.9
+# Lakeside Books 4.6
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
 
@@ -142,3 +142,40 @@ Only invoices and financial returns affect balances. Documents do not track stoc
 Owners choose **Documents → Design** to preview a palette, Indian or international grouping, English or English plus Hindi labels, a footer, and QR, Code 128 or no identifier. QR contains document details. Code 128 encodes an ASCII reference of up to 36 characters. The bundled Noto Sans Devanagari font is distributed under the SIL Open Font License in static/OFL.txt.
 
 New documents and invoices issued in the Trade & banking invoice form retain their original PDF in the company file. Earlier vouchers, imported entries and ordinary journal postings do not acquire retroactive PDFs. **Open to print** saves a PDF and opens the system viewer. **Email draft** saves an unsent .eml with the PDF attached. Review it and add a recipient in your mail client. Anyone with file access can read these documents. Keep exports private.
+
+
+## Operations · 4.0–4.6
+
+Back up the working file first. Use 4.6 on every computer opening that file. Earlier versions cannot enforce the new register checks. All features below work in the local book only. The selected reporting dates drive project results, forecasts and asset reports. Shift, FX and GST registers include all dates. Choose Activity for the inputs behind each movement. Work through a sample before using live records.
+
+### 4.0 · Counter sales
+
+Open a named shift with a cash ledger, a bank ledger for card and UPI, and the counted float. This count posts no opening voucher. Record the split amounts for each sale. To refund, enter a new reference, original sale reference and amounts within each remaining tender balance. Close with counted cash including float and net electronic receipts. Negative electronic totals are possible after a refund from a prior shift. Explain differences before handing over. Differences are recorded for review without adjusting the book. This is a simple non-tax counter workflow with one combined bank ledger.
+
+### 4.1 · Projects & budgets
+
+Name a project, category and profit centre. Define an allocation class for one project or a percentage split between two. Assign a posted reference once. Reversals follow the original. The unassigned row keeps the result tied to company profit. Budget and scenario entries use positive amounts and an In or Out direction. A scenario adds to actual profit only in the model. It never creates a voucher.
+
+### 4.2 · Foreign currency
+
+Enter two-decimal amounts and up to six decimal places for INR per unit. A dated rate belongs to the individual invoice, payment or revaluation. The journal stays in INR. Use Settle invoice for partial payments. Matching against historical cost records the realized difference. Revalue posts a temporary carrying adjustment and an automatic reversal the next day. Use dates in sequence and check for the future reversal before closing a year. The linked PDF is an INR accounting record with the foreign amount and rate in its description.
+
+### 4.3 · Analysis and assets
+
+Cash & forecasts reconciles cash and bank movements to changes in other account classes. Review net margin, cash coverage of liabilities, and open customer bills by age. Assumptions dated after the report end project the selected closing balance. Select an earlier end date to model a nearer forecast.
+
+Acquire creates a new fixed-asset ledger and records a purchase from bank or cash. Enter cost, residual and useful life in months. Depreciate posts cumulative straight-line charges for completed months less earlier charges, directly against the asset. Dispose removes its remaining value and records proceeds and gain or loss. Post all intended charges first. A nonzero Difference means the register and ledger disagree. This schedule does not calculate statutory tax depreciation.
+
+### 4.4 · Company tools
+
+Use Company → Close year first. An Owner can split the most recently closed year into a separate opening file. Lakeside verifies ledger balances, carries open items by reference and copies the chart, user access and party profiles. The new opening date replaces historical item dates. Earlier documents, clearance status, operations and asset schedules remain only in the original file. Continue in the original for full continuity. Later postings, open shifts, unsettled FX and unapplied GST advances block a split.
+
+Consolidate compares two local company trial balances as of a chosen date. Sign in to the second book if required. Optional elimination offsets one debit in company 1 against an equal credit in company 2 for this report. Reverse the company selection if necessary. Export the working paper as CSV. Neither source is modified. This is a two-book comparison, without currency translation or group ownership calculations.
+
+### 4.5–4.6 · GST worksheets
+
+These are local outward-supply accounting prototypes. An Owner records a supplier GSTIN, scheme, effective date and dated HSN/SAC percentage rules with the reviewed source. No rates are downloaded or built in. GSTIN validation is syntactic and cannot confirm registration status. Supply dates select a rule. A stored posting retains that version. Verify the supply date, place, classification, customer, taxable base, tax components, cess and total in the preview. Confirming posts to Books. Cancel to make changes.
+
+Supported examples include simple same-state or interstate pricing, percentage cess, outward reverse charge, exempt and nil supplies, local composition, exports and qualifying SEZ supplies without payment, taxable advances and linked taxable credit or debit notes. The calculator rounds to paise. For a local odd paise split the remainder goes to the state or UT component. Apply advance uses the entire receipt against an open matching taxable invoice under the same rule, releasing its advance liability and provisional tax. Enter evidence references for export and SEZ worksheets.
+
+These are not statutory invoices, filing utilities or eligibility decisions. Special tax timing, specific-unit cess, changing registration schemes, partial advance applications, composition liability calculations and paid-tax export routes need separate review. Have a qualified accountant validate rates and results before using them. Reference material includes the [GST rules on inclusive values](https://cbic-gst.gov.in/pdf/01012022-CGST-Rules-2017-amended_Part-A.pdf#page=34), [IGST Act](https://www.indiacode.nic.in/bitstream/123456789/2251/4/a2017-13.pdf#page=14) and [CGST Act](https://upload.indiacode.nic.in/showfile?actid=AC_CEN_2_2_00042_201712_1517807328102&filename=a2017-12.pdf&type=actfile#page=44). Check applicable amendments for each period.
