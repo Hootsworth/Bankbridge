@@ -6,7 +6,8 @@ const views=[
  [['Ledger','INR'],['Sales','₹12,000'],['Rent expense','₹3,000'],['Net profit','₹9,000']],
  [['Assets','INR'],['Bank','₹55,000'],['Receivables','₹4,000'],['Total assets','₹59,000'],['Liabilities','₹0'],['Capital + earnings','₹59,000']],
  [['May projection','INR'],['April closing cash','₹55,000'],['Assumed rent','−₹3,000'],['Expected collection','₹0'],['Projected cash','₹52,000']],
- [['Outward supplies','Base amount'],['Books','₹12,000'],['GSTR-1','₹11,800'],['1A change','—'],['Revised total','₹11,800'],['Difference','₹200']]
+ [['Outward supplies','Base amount'],['Books','₹12,000'],['GSTR-1','₹11,800'],['1A change','—'],['Revised total','₹11,800'],['Difference','₹200']],
+ [['Notebook carton','Quantity','Cost'],['Received','10','₹100'],['Sold','0','₹0'],['In stock','10','₹100']]
 ]
 const buttons=document.querySelectorAll('.tabs button')
 function show(index){
@@ -28,6 +29,22 @@ function show(index){
    table.rows[3].cells[1].textContent=include?'₹4,000':'₹0'
    table.rows[4].cells[1].textContent=include?'₹56,000':'₹52,000'
    toggle.textContent=include?'Remove collection':'Include ₹4,000 collection'
+  }
+  region.append(toggle)
+ }
+ if(index===8){
+  const toggle=document.createElement('button')
+  toggle.type='button'
+  toggle.textContent='Sell 3 notebooks'
+  toggle.setAttribute('aria-pressed','false')
+  toggle.onclick=()=>{
+   const sold=toggle.getAttribute('aria-pressed')==='false'
+   table.rows[2].cells[1].textContent=sold?'3':'0'
+   table.rows[2].cells[2].textContent=sold?'₹30':'₹0'
+   table.rows[3].cells[1].textContent=sold?'7':'10'
+   table.rows[3].cells[2].textContent=sold?'₹70':'₹100'
+   toggle.textContent=sold?'Reset carton':'Sell 3 notebooks'
+   toggle.setAttribute('aria-pressed',String(sold))
   }
   region.append(toggle)
  }
