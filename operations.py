@@ -14,18 +14,22 @@ def enabled(db):
     ).fetchone()
 
 
+def ensure_table(db):
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS operations(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,ref TEXT NOT NULL,day TEXT NOT NULL,actor TEXT NOT NULL,info TEXT NOT NULL,seq INTEGER UNIQUE REFERENCES journal(seq), UNIQUE(kind,ref))"""
+    )
+    for action in ("UPDATE", "DELETE"):
+        db.execute(
+            f"CREATE TRIGGER IF NOT EXISTS ops_{action} BEFORE {action} ON operations BEGIN SELECT RAISE(ABORT,'Use a correcting transaction'); END"
+        )
+
+
 @contextmanager
 def edit(path, dt=None, owner=False):
     with b.transaction(path, True, owner=owner) as db:
         if dt:
             b.valid_date(db, dt)
-        db.execute(
-            """CREATE TABLE IF NOT EXISTS operations(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,ref TEXT NOT NULL,day TEXT NOT NULL,actor TEXT NOT NULL,info TEXT NOT NULL,seq INTEGER UNIQUE REFERENCES journal(seq), UNIQUE(kind,ref))"""
-        )
-        for action in ("UPDATE", "DELETE"):
-            db.execute(
-                f"CREATE TRIGGER IF NOT EXISTS ops_{action} BEFORE {action} ON operations BEGIN SELECT RAISE(ABORT,'Use a correcting transaction'); END"
-            )
+        ensure_table(db)
         yield db
 
 

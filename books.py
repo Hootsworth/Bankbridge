@@ -97,9 +97,10 @@ def transaction(path, write=False, *, owner=False):
             1,
             2,
             3,
+            4,
         ):
             raise ValueError(
-                "Choose a Lakeside company file (schema 1, 2 or 3). For an encrypted archive use Restore backup."
+                "Choose a Lakeside company file (schema 1, 2, 3 or 4). For an encrypted archive use Restore backup."
             )
         if ver >= 2:
             ctl.authorize(

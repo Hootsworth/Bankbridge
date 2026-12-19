@@ -3,9 +3,11 @@
 import re, json
 from collections import defaultdict
 from datetime import date
+from decimal import Decimal
 import books as b, operations as op, commerce as co
 from tax_returns import fingerprint
 
+SCALE = 1000
 METHODS = ("FIFO", "Moving average", "Batch average")
 STATES = ("Available", "Quarantine", "Transit", "Consignment", "Customer owned")
 STOCK = "Stock control"
@@ -30,6 +32,8 @@ KINDS = (
     "By-product",
     "Scrap",
     "Finish",
+    "Return in",
+    "Return out",
 )
 
 
@@ -44,6 +48,105 @@ def units(text, zero=False):
         f"Quantity {text!r} must be a whole number {'of zero or more' if zero else 'above zero'} (up to 10 digits).",
     )
     return int(text)
+
+
+def qty_milli(text, zero=False):
+    """Parse a non-negative decimal quantity with up to 3 decimals into milli-units."""
+    s = str(text).strip()
+    require(
+        re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,3})?", s),
+        f"Quantity {text!r} must be a number with up to 3 decimal places.",
+    )
+    milli = int(Decimal(s) * SCALE)
+    require(zero or milli > 0, f"Quantity {text!r} must be above zero.")
+    return milli
+
+
+def format_milli(milli):
+    if milli % SCALE == 0:
+        return str(milli // SCALE)
+    return format(Decimal(milli) / SCALE, "f").rstrip("0").rstrip(".")
+
+
+def add_unit_conversion(path, sku, unit_name, factor):
+    """Register an additional unit conversion for a SKU (Owner only)."""
+    clean_unit = b.label(unit_name)
+    ukey = b.key(clean_unit)
+    factor_milli = qty_milli(str(factor), zero=False)
+    with b.transaction(path, True, owner=True) as db:
+        it = lookup(catalog(db), sku)
+        require(
+            ukey not in (b.key(it["unit"]), b.key(it["pack"])) if it["pack"] else ukey != b.key(it["unit"]),
+            f"Unit ‘{clean_unit}’ conflicts with the item’s base or pack unit.",
+        )
+        db.execute(
+            "INSERT OR REPLACE INTO unit_conversions(sku, unit_key, unit_name, factor_milli) VALUES(?,?,?,?)",
+            (it["ref"], ukey, clean_unit, factor_milli),
+        )
+        b.ctl.audit(
+            db,
+            "Unit conversion",
+            f"{it['ref']} · 1 {clean_unit} = {format_milli(factor_milli)} {it['unit']}",
+        )
+        return dict(
+            sku=it["ref"],
+            unit_name=clean_unit,
+            factor_milli=factor_milli,
+        )
+
+
+def list_unit_conversions(path, sku=None):
+    with b.transaction(path) as db:
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='unit_conversions'"
+        ).fetchone():
+            return []
+        if sku:
+            it = lookup(catalog(db), sku)
+            rows = db.execute(
+                "SELECT sku, unit_name, factor_milli FROM unit_conversions WHERE sku=? ORDER BY unit_name",
+                (it["ref"],),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT sku, unit_name, factor_milli FROM unit_conversions ORDER BY sku, unit_name"
+            ).fetchall()
+        return [
+            dict(sku=s, unit_name=u, factor_milli=f, factor=format_milli(f))
+            for s, u, f in rows
+        ]
+
+
+def to_base_milli(db, item_row, qty_text, unit_name="Base", *, zero=False):
+    """Convert a quantity in Base, Pack, base unit, pack unit, or unit_conversions into base milli-units."""
+    m = qty_milli(qty_text, zero=zero)
+    uname = (unit_name or "Base").strip()
+    ukey = b.key(uname)
+    if uname == "Base" or ukey == b.key(item_row["unit"]):
+        return m
+    if uname == "Pack" or (item_row["pack"] and ukey == b.key(item_row["pack"])):
+        require(
+            bool(item_row["pack"]),
+            "Set a compound unit on this item before using Pack.",
+        )
+        return m * item_row["factor"]
+    if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='unit_conversions'"
+    ).fetchone():
+        row = db.execute(
+            "SELECT factor_milli FROM unit_conversions WHERE sku=? AND unit_key=?",
+            (item_row["ref"], ukey),
+        ).fetchone()
+        if row:
+            num, rem = divmod(m * row[0], SCALE)
+            require(
+                rem == 0,
+                f"{qty_text} {uname} does not convert evenly to 3-decimal base units ({item_row['unit']}).",
+            )
+            return num
+    raise ValueError(
+        f"Unknown unit ‘{uname}’ for {item_row['ref']}. Use Base ({item_row['unit']}), Pack ({item_row['pack'] or 'none'}), or add a unit conversion."
+    )
 
 
 def catalog(db):
@@ -208,8 +311,10 @@ class Stock:
     def __init__(self, db, end="9999-12-31", extra=None):
         self.items = catalog(db)
         self.bins = defaultdict(int)
+        self.bins_milli = defaultdict(int)
         self.layers = defaultdict(list)
         self.reserved = defaultdict(int)
+        self.reserved_milli = defaultdict(int)
         self.holds = {}
         self.expiry = {}
         self.serials = set()
@@ -217,6 +322,8 @@ class Stock:
             r["ref"]: dict(
                 r,
                 used=defaultdict(int),
+                used_milli=defaultdict(int),
+                needs_milli={k: n * SCALE for k, n in r["needs"].items()},
                 cost=0,
                 overhead=0,
                 recovered=0,
@@ -229,7 +336,10 @@ class Stock:
         self.postings = {}
         rows = op.events(db, MOVE, end=end)
         if extra:
-            rows.append(extra)
+            if isinstance(extra, list):
+                rows.extend(extra)
+            else:
+                rows.append(extra)
             rows.sort(key=lambda r: r["day"])
         for r in rows:
             try:
@@ -239,33 +349,39 @@ class Stock:
                     f"{r['day']} · {r['ref']} · {r['action']} · {ex}"
                 ) from ex
 
+    def on_hand_milli(self, key):
+        return self.bins_milli[key]
+
+    def free_milli(self, key):
+        return self.bins_milli[key] - self.reserved_milli[key]
+
     def pool(self, k, batch):
         return self.layers[
             k, batch if self.items[k]["method"] == "Batch average" else ""
         ]
 
-    def put(self, k, batch, n, v):
+    def put(self, k, batch, n_milli, v):
         pool = self.pool(k, batch)
         if self.items[k]["method"] == "FIFO" or not pool:
-            pool.append([n, v])
+            pool.append([n_milli, v])
         else:
-            pool[0][0] += n
+            pool[0][0] += n_milli
             pool[0][1] += v
 
-    def take(self, k, batch, n):
+    def take(self, k, batch, n_milli):
         pool = self.pool(k, batch)
         value = 0
-        while n:
+        while n_milli:
             require(pool, f"Missing cost layers for {k}. Check earlier receipts.")
-            qty, amt = pool[0]
-            used = min(qty, n)
-            cost = op.portion(amt, used, qty)
+            qty_m, amt = pool[0]
+            used = min(qty_m, n_milli)
+            cost = op.portion(amt, used, qty_m)
             value += cost
-            if used == qty:
+            if used == qty_m:
                 pool.pop(0)
             else:
-                pool[0] = [qty - used, amt - cost]
-            n -= used
+                pool[0] = [qty_m - used, amt - cost]
+            n_milli -= used
         return value
 
     def value(self, k):
@@ -276,10 +392,21 @@ class Stock:
             for n, cost in pool
         )
 
+    def _sync_bin(self, key):
+        val = self.bins_milli[key]
+        self.bins[key] = val // SCALE if val % SCALE == 0 else val / SCALE
+
+    def _sync_res(self, key):
+        val = self.reserved_milli[key]
+        self.reserved[key] = val // SCALE if val % SCALE == 0 else val / SCALE
+
     def apply(self, r):
-        action, dt, k, n, v, link = [
+        action, dt, k, raw_n, v, link = [
             r[x] for x in ("action", "day", "sku", "qty", "value", "link")
         ]
+        scale = r.get("scale", 1)
+        n = raw_n if scale == SCALE else raw_n * SCALE
+        unified = bool(r.get("unified"))
         lines = defaultdict(int)
 
         def debit(a, z, amount):
@@ -307,6 +434,7 @@ class Stock:
                 "By-product",
                 "Scrap",
                 "Custody in",
+                "Return in",
             )
             require(
                 (state == "Customer owned")
@@ -316,36 +444,46 @@ class Stock:
                 ),
                 "Use separate custody movements for customer property.",
             )
-            require(not serial or n <= 1, "Enter one serial per movement.")
+            require(not serial or n <= SCALE, "Enter one serial per movement.")
+            require(not serial or n % SCALE == 0, "Serial items require whole units.")
             if incoming:
-                require(
-                    not serial or (k, batch) not in self.serials,
-                    "This serial has already been received.",
-                )
-                if serial:
-                    self.serials.add((k, batch))
+                if action != "Return in":
+                    require(
+                        not serial or (k, batch) not in self.serials,
+                        "This serial has already been received.",
+                    )
+                    if serial:
+                        self.serials.add((k, batch))
                 expiry = self.expiry.setdefault((k, batch), r["expiry"])
                 require(
                     expiry == r["expiry"],
                     f"Batch {batch} already has a different expiry. Use {expiry or 'blank'}.",
                 )
                 require(
-                    state == "Quarantine" or not expired(expiry, dt),
+                    action == "Return in"
+                    or state == "Quarantine"
+                    or not expired(expiry, dt),
                     "Receive expired stock into quarantine.",
                 )
                 if action == "Receive":
                     debit(STOCK, r["party"], v)
+                elif action == "Return in":
+                    debit(STOCK, COST, v)
                 elif action == "Finish":
                     require(
                         job["sku"] == k,
                         "Finished SKU differs from the production order.",
                     )
                     require(
-                        job["needs"] == job["used"],
+                        job["needs_milli"] == job["used_milli"],
                         f"Consume the full recipe first. Required {job['needs']}, consumed {dict(job['used'])}.",
                     )
                     v = job["cost"]
-                    job.update(actual=n, cost=0, closed=True)
+                    job.update(
+                        actual=n // SCALE if n % SCALE == 0 else n / SCALE,
+                        cost=0,
+                        closed=True,
+                    )
                     debit(STOCK, WIP, v)
                 elif action in ("Scrap", "By-product"):
                     require(
@@ -359,12 +497,13 @@ class Stock:
                     job["cost"] -= v
                     job["recovered"] += v
                     debit(STOCK, WIP, v)
-                self.bins[key] += n
+                self.bins_milli[key] += n
+                self._sync_bin(key)
                 if action != "Custody in":
                     self.put(k, batch, n, v)
             else:
-                on = self.bins[key]
-                free = on - self.reserved[key]
+                on = self.bins_milli[key]
+                free = on - self.reserved_milli[key]
                 if action in ("Sell", "Reserve", "Consume"):
                     require(
                         state == "Available"
@@ -381,7 +520,8 @@ class Stock:
                         "Check reservation ID, location, batch, customer and remaining quantity.",
                     )
                     hold[1] -= n
-                    self.reserved[key] -= n
+                    self.reserved_milli[key] -= n
+                    self._sync_res(key)
                     free += n
                 if action == "Count":
                     require(
@@ -399,20 +539,23 @@ class Stock:
                         )
                         self.put(k, batch, n - on, v)
                         debit(STOCK, LOSS, v)
-                        self.bins[key] = n
+                        self.bins_milli[key] = n
+                        self._sync_bin(key)
                         n = 0
                     else:
                         require(not v, "Leave extra value blank for a shortage.")
                         n = on - n
                 require(
                     n <= free,
-                    f"{k} · {batch} has {free} free units here, requested {n}. Check the bin and reservations.",
+                    f"{k} · {batch} has {format_milli(free)} free units here, requested {format_milli(n)}. Check the bin and reservations.",
                 )
                 if action == "Reserve":
                     self.holds[r["ref"]] = [key, n, r["party"]]
-                    self.reserved[key] += n
+                    self.reserved_milli[key] += n
+                    self._sync_res(key)
                 elif action != "Release" and n:
-                    self.bins[key] -= n
+                    self.bins_milli[key] -= n
+                    self._sync_bin(key)
                     if action == "Transfer":
                         dest = (*key[:2], *r["target"])
                         require(dest != key, "Choose a different destination.")
@@ -425,16 +568,25 @@ class Stock:
                             or not expired(self.expiry.get((k, batch)), dt),
                             "Expired stock must remain in quarantine.",
                         )
-                        self.bins[dest] += n
+                        self.bins_milli[dest] += n
+                        self._sync_bin(dest)
                     elif action != "Custody out":
                         cost = self.take(k, batch, n)
                         if action == "Sell":
-                            debit(r["party"], "Sales", v)
+                            if not unified:
+                                debit(r["party"], "Sales", v)
                             debit(COST, STOCK, cost)
+                        elif action == "Return out":
+                            debit(r["party"], STOCK, cost)
                         elif action == "Consume":
-                            job["used"][k] += n
+                            job["used_milli"][k] += n
+                            job["used"][k] = (
+                                job["used_milli"][k] // SCALE
+                                if job["used_milli"][k] % SCALE == 0
+                                else job["used_milli"][k] / SCALE
+                            )
                             require(
-                                job["used"][k] <= job["needs"].get(k, 0),
+                                job["used_milli"][k] <= job["needs_milli"].get(k, 0),
                                 f"Exceeds the order requirement for {k}.",
                             )
                             job["cost"] += cost
@@ -528,12 +680,15 @@ def move(
                 location and len(location) == 4, "Select a warehouse, bin and status."
             )
             location = loc(*location)
-            require(
-                pack == "Base"
-                or (pack == "Pack" and it["pack"] and action in ("Receive", "Sell")),
-                "Set a compound unit on this item before using Pack.",
-            )
-            n = units(qty, action == "Count") * (it["factor"] if pack == "Pack" else 1)
+            base_milli = to_base_milli(db, it, qty, pack, zero=(action == "Count"))
+            if base_milli % SCALE == 0:
+                n = base_milli // SCALE
+                scale = 1
+            else:
+                n = base_milli
+                scale = SCALE
+        else:
+            scale = 1
         if action == "Transfer":
             require(
                 target and len(target) == 4,
@@ -546,8 +701,8 @@ def move(
             )
             party = b.resolve_account(db, party, allow_archived=False)
         if action == "Sell":
-            v = quote(db, k, listing, dt, n)
-        elif action in ("Overhead", "Receive", "By-product", "Scrap", "Count"):
+            v = op.portion(quote(db, k, listing, dt, 1), base_milli, SCALE) if scale == SCALE else quote(db, k, listing, dt, n)
+        elif action in ("Overhead", "Receive", "By-product", "Scrap", "Count", "Return in"):
             v = op.money(
                 value or "0", "Total INR", action in ("Count", "Scrap", "By-product")
             )
@@ -578,6 +733,7 @@ def move(
             sku=k,
             batch=batch,
             qty=n,
+            scale=scale,
             location=location,
             target=target,
             party=party,
@@ -649,3 +805,161 @@ def move(
                 f"{ledger} differs from the register by ₹{b.rupees(actual-expected)}. Check manual journals. Nothing saved.",
             )
         return review
+
+
+def receive_serials(
+    path,
+    ref,
+    dt,
+    sku,
+    serials,
+    location,
+    party,
+    total_value,
+    *,
+    freight="",
+    expiry="",
+):
+    """Receive multiple unique serial numbers in one atomic transaction & purchase voucher."""
+    clean_serials = [b.key(s) for s in serials if str(s).strip()]
+    require(clean_serials, "Enter at least one serial number.")
+    require(
+        len(set(clean_serials)) == len(clean_serials),
+        "Duplicate serial numbers in the batch.",
+    )
+    total = op.money(total_value, "Total INR")
+    if freight:
+        total += op.money(freight, "Landed charges", True)
+    if expiry:
+        b.iso(expiry)
+    count = len(clean_serials)
+    each, rem = divmod(total, count)
+    location = loc(*location)
+    with op.edit(path, dt) as db:
+        before = Stock(db)
+        it = lookup(before.items, sku)
+        require(
+            it["tracking"] == "Serial",
+            f"SKU {it['ref']} uses {it['tracking']} tracking, not Serial.",
+        )
+        co.group(db, party, ("Suppliers",))
+        party_code = b.resolve_account(db, party, allow_archived=False)
+        extras = []
+        for idx, serial in enumerate(clean_serials):
+            val = each + (rem if idx == count - 1 else 0)
+            mref = f"{b.key(ref)}-s{idx+1}"
+            extras.append(
+                dict(
+                    action="Receive",
+                    day=dt,
+                    ref=mref,
+                    sku=it["ref"],
+                    batch=serial,
+                    qty=1,
+                    scale=1,
+                    location=location,
+                    target=None,
+                    party=party_code,
+                    listing="",
+                    value=val,
+                    freight="",
+                    expiry=expiry,
+                    link="",
+                    reason="Bulk serial receive",
+                    unified=True,
+                )
+            )
+        after = Stock(db, extra=extras)
+        for account, root in ROOTS.items():
+            op.ensure(db, account, root)
+        for extra in extras:
+            info = {k: v for k, v in extra.items() if k not in ("day", "ref")}
+            op.record(db, MOVE, extra["ref"], dt, **info)
+        seq = op.post(
+            db,
+            ref,
+            dt,
+            "Purchase",
+            [(STOCK, total), (party_code, -total)],
+            f"Bulk serial receive · {it['ref']} × {count}",
+            inventory=True,
+        )
+        op.record(db, "Stock journal", ref, dt, seq, origin=b.key(ref), count=count)
+        for ledger, expected, actual in controls(db, after, "9999-12-31"):
+            require(
+                expected == actual,
+                f"{ledger} differs from register by ₹{b.rupees(actual-expected)}.",
+            )
+        return dict(seq=seq, count=count, total_paise=total)
+
+
+def stock_return(path, ref, dt, original_ref, qty, location, reason, *, unit="Base"):
+    """Record a sales return (Return in) or purchase return (Return out) referencing an original movement."""
+    why = b.label(reason)
+    location = loc(*location)
+    with op.edit(path, dt) as db:
+        orig = op.find(db, MOVE, original_ref)
+        require(
+            orig["action"] in ("Sell", "Receive"),
+            "Stock return requires an original Sell or Receive movement.",
+        )
+        require(dt >= orig["day"], f"Return date must be on or after {orig['day']}.")
+        before = Stock(db)
+        it = before.items[orig["sku"]]
+        ret_milli = to_base_milli(db, it, qty, unit)
+        orig_milli = orig["qty"] if orig.get("scale", 1) == SCALE else orig["qty"] * SCALE
+        already = sum(
+            r["qty"] if r.get("scale", 1) == SCALE else r["qty"] * SCALE
+            for r in before.rows
+            if r.get("link") == orig["ref"] and r["action"] in ("Return in", "Return out")
+        )
+        require(
+            ret_milli <= orig_milli - already,
+            f"Return exceeds remaining returnable quantity ({format_milli(orig_milli - already)} {it['unit']}).",
+        )
+        if orig["action"] == "Sell":
+            orig_cost = -before.postings[orig["ref"]].get(b.key(STOCK), 0)
+            ret_cost = op.portion(orig_cost, ret_milli, orig_milli)
+            act = "Return in"
+            val = ret_cost
+        else:
+            act = "Return out"
+            val = 0
+        row = dict(
+            action=act,
+            sku=orig["sku"],
+            batch=orig["batch"],
+            qty=ret_milli if ret_milli % SCALE else ret_milli // SCALE,
+            scale=SCALE if ret_milli % SCALE else 1,
+            location=location,
+            target=None,
+            party=orig["party"],
+            listing="",
+            value=val,
+            freight="",
+            expiry=orig["expiry"],
+            link=orig["ref"],
+            reason=why,
+        )
+        new = dict(row, day=dt, ref=b.key(ref))
+        after = Stock(db, extra=new)
+        for account, root in ROOTS.items():
+            op.ensure(db, account, root)
+        op.record(db, MOVE, ref, dt, **row)
+        diff = after.postings[new["ref"]]
+        seq = op.post(
+            db,
+            ref,
+            dt,
+            "Journal",
+            list(diff.items()),
+            f"Stock {act} · {ref} · {why}",
+            inventory=True,
+        )
+        op.record(db, "Stock journal", ref, dt, seq, origin=new["ref"], movement=new["ref"])
+        for ledger, expected, actual in controls(db, after, "9999-12-31"):
+            require(
+                expected == actual,
+                f"{ledger} differs from register by ₹{b.rupees(actual-expected)}.",
+            )
+        return dict(seq=seq, action=act, value_paise=abs(diff.get(b.key(STOCK), 0)))

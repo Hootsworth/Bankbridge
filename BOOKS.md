@@ -1,8 +1,16 @@
-# Lakeside Books 5.6.1
+# Lakeside Books 5.6.2
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
 
-5.6.1 introduces schema v3 with additive tables and reversible `v3 → v2` rollback (`Company → Schema & migrations`).
+5.6.2 introduces schema v4 with additive commercial, address, and unit-conversion tables and reversible `v4 → v3` rollback (`Company → Schema & migrations`).
+
+## Phase 2 · Unified inventory, invoicing, orders, POS and GST (5.6.2)
+
+- **Single-transaction multi-item invoices** (`Trade & banking → Integrated orders & invoices…`): sales invoices atomically deduct stock, record COGS, post revenue and outward GST, log a `Supply` event for GSTR-1/3B reconciliation, update customer outstanding, fulfil linked orders, and generate an archived bilingual PDF with QR code. Purchase invoices receive stock, allocate proportional landed freight, post inward GST Input (or reverse charge), update supplier outstanding, and reconcile control accounts in the same transaction.
+- **Orders, reservations, returns & replacements**: multi-item sales and purchase orders automatically reserve free stock on save, support partial fulfilment across multiple invoices, and release holds on cancellation. Linked returns create partial or full Credit/Debit Notes reversing taxable value, GST, and optionally restocking/COGS with automatic allocation against the open bill; replacements issue linked outward movements cleanly.
+- **Multiple party addresses** (`Trade & banking → Party addresses…`): store multiple billing and shipping addresses per customer or supplier and select them on commercial documents.
+- **Integrated POS** (`Operations → Integrated POS…`): record shift-linked Cash, Card, and UPI counter sales and refunds that atomically update stock, COGS, GST, and drawer handover totals.
+- **Fractional quantities, unit conversions, bulk serials & stock returns** (`Operations → Inventory → More`): track quantities in milli-units (3 decimal places), define base/alternate unit conversions (such as `kg` ↔ `g`), receive multiple serial numbers atomically, and post linked sales or purchase stock returns.
 
 ## Phase 1 · Core accounting and data integrity (5.6.1)
 

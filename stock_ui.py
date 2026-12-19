@@ -546,6 +546,80 @@ class StockView:
                     ],
                 )
             button(top, "Trace lot", trace).pack(side="left", padx=4)
+            if write:
+                def unit_conv():
+                    def save(sku, uname, factor):
+                        i.add_unit_conversion(self.path, sku, uname, factor)
+                        refresh(tab)
+
+                    form(
+                        d,
+                        "Add unit conversion",
+                        "Define additional conversion units (e.g. 1 dozen = 12 piece, or 1 kg = 1000 g).",
+                        [("SKU", list(items)), ("Unit name", ""), ("Base factor", "1")],
+                        save,
+                    )
+
+                def bulk_serials():
+                    def save(ref, dt, sku, serials_csv, wh, bn, party, total_val):
+                        i.receive_serials(
+                            self.path,
+                            ref,
+                            dt,
+                            sku,
+                            [s.strip() for s in serials_csv.split(",") if s.strip()],
+                            (wh, bn, "Available"),
+                            party,
+                            total_val,
+                        )
+                        refresh("History")
+
+                    form(
+                        d,
+                        "Bulk serial receive",
+                        "Comma-separated unique serials committed atomically with one purchase voucher.",
+                        [
+                            ("Reference", ""),
+                            ("Date", today()),
+                            ("SKU", list(items)),
+                            ("Serials (comma-sep)", ""),
+                            ("Warehouse", "Main"),
+                            ("Bin", "A"),
+                            ("Supplier", self.ledgers("Suppliers")),
+                            ("Total INR", ""),
+                        ],
+                        save,
+                    )
+
+                def stock_ret():
+                    def save(ref, dt, orig_ref, qty, wh, bn, reason):
+                        i.stock_return(
+                            self.path, ref, dt, orig_ref, qty, (wh, bn, "Available"), reason
+                        )
+                        refresh("History")
+
+                    form(
+                        d,
+                        "Stock return",
+                        "Return sold or received stock against an original movement reference.",
+                        [
+                            ("Return ref", ""),
+                            ("Date", today()),
+                            ("Original ref", ""),
+                            ("Qty", "1"),
+                            ("Warehouse", "Main"),
+                            ("Bin", "A"),
+                            ("Reason", ""),
+                        ],
+                        save,
+                    )
+
+                menu(
+                    top,
+                    "More",
+                    ([("Unit conversion…", unit_conv)] if owner else [])
+                    + [("Bulk serial receive…", bulk_serials), ("Stock return…", stock_ret)],
+                )
 
     def compliance(self, tab="Supplier dues"):
         from local_ui import checked

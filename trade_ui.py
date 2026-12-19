@@ -138,6 +138,8 @@ class Trade:
 
         items = [
             ("Party directory", self.directory),
+            ("Party addresses…", self.party_addresses),
+            ("Integrated orders & invoices…", self.integrated_commerce),
             ("Ageing & reminders", self.ageing),
             ("Bank reconciliation", self.reconciliation),
             ("Cheques & advice", self.cheques),
@@ -156,6 +158,183 @@ class Trade:
         menu_button(
             head, "Trade & banking", items, lambda fn: checked(self.root, fn)
         ).pack(side="right", padx=8)
+
+    def party_addresses(self):
+        import unified_commerce as uc
+        from local_ui import checked
+
+        parties = self.ledgers("Customers", "Suppliers")
+        rows = []
+        for p_name in parties:
+            for a in uc.list_addresses(self.path, p_name):
+                rows.append(
+                    (
+                        p_name,
+                        a["label"],
+                        a["kind"],
+                        a["address"],
+                        a["state_code"],
+                        a["gstin"],
+                        "Yes" if a["is_default"] else "",
+                    )
+                )
+
+        def add_addr():
+            def save(party, lbl, kind, addr, st, gstin_val, default_flag):
+                uc.add_address(
+                    self.path,
+                    party,
+                    lbl,
+                    kind,
+                    addr,
+                    state_code=st,
+                    gstin=gstin_val,
+                    is_default=default_flag == "Yes",
+                )
+                d.destroy()
+                self.party_addresses()
+
+            form(
+                d,
+                "Add party address",
+                "Store multiple billing or shipping addresses per customer or supplier.",
+                [
+                    ("Party", parties),
+                    ("Label", "Head office"),
+                    ("Kind", ["Both", "Billing", "Shipping"]),
+                    ("Address", ""),
+                    ("State code", ""),
+                    ("GSTIN", ""),
+                    ("Default", ["Yes", "No"]),
+                ],
+                save,
+            )
+
+        def rm_addr(parent, idx):
+            p_name, lbl = rows[idx][:2]
+            uc.remove_address(self.path, p_name, lbl)
+            parent.destroy()
+            self.party_addresses()
+
+        d, _tree = grid(
+            self.root,
+            "Party addresses",
+            "Multiple billing and shipping addresses for customers and suppliers.",
+            ["Party", "Label", "Kind", "Address", "State", "GSTIN", "Default"],
+            rows,
+            rm_addr if self.role != "Viewer" else None,
+            "Remove",
+        )
+        if self.role != "Viewer":
+            button(d, "Add address", lambda: checked(d, add_addr), True).pack(
+                before=d.winfo_children()[0], side="bottom", pady=6
+            )
+
+    def integrated_commerce(self):
+        import unified_commerce as uc
+        from local_ui import checked
+
+        docs_list = uc.list_docs(self.path)
+        rows = [
+            (
+                r["date"],
+                r["doc_type"],
+                r["ref"],
+                r["party"],
+                r["supply_type"],
+                r["status"],
+                b.rupees(r["total_paise"]),
+                b.rupees(r["tax_paise"]),
+                b.rupees(r["cogs_paise"]),
+            )
+            for r in docs_list
+        ]
+
+        def inspect(parent, idx):
+            info = uc.get_doc(self.path, docs_list[idx]["ref"])
+            text_lines = [
+                f"{info['doc_type']} · {info['ref']} · {info['date']} · {info['status']}",
+                f"Party: {info['party']}",
+            ]
+            if info["billing_address"]:
+                text_lines.append(f"Billing: {info['billing_address']}")
+            if info["shipping_address"]:
+                text_lines.append(f"Shipping: {info['shipping_address']}")
+            text_lines.append(
+                f"Subtotal ₹{info['subtotal']} · Tax ₹{info['tax']} · Total ₹{info['total']} · COGS ₹{info['cogs']}"
+            )
+            text_lines.append("\nLines:")
+            for ln in info["lines"]:
+                text_lines.append(
+                    f"  #{ln['line_no']} {ln['description']} ({ln['sku'] or 'service'}) · {ln['qty']} {ln['unit']} @ ₹{ln['rate']} = ₹{ln['total']} [fulfilled {ln['fulfilled']}, returned {ln['returned']}]"
+                )
+
+            def save_pdf():
+                if not info["pdf"]:
+                    raise ValueError("No PDF stored for this document.")
+                out = filedialog.asksaveasfilename(
+                    parent=parent,
+                    initialfile=f"{info['ref']}.pdf",
+                    defaultextension=".pdf",
+                )
+                if out:
+                    Path(out).write_bytes(info["pdf"])
+
+            report(parent, f"{info['doc_type']} {info['ref']}", "\n".join(text_lines), save_pdf)
+
+        def new_sale():
+            def save(ref, dt, party, sku, desc, qty, unit, rate, disc, hsn, order_ref):
+                line = dict(
+                    sku=sku,
+                    description=desc or "Item",
+                    ledger="Sales",
+                    qty=qty,
+                    unit=unit or "Base",
+                    rate=rate,
+                    discount=disc or "0",
+                    hsn=hsn,
+                )
+                uc.create_sales_invoice(
+                    self.path, ref or "AUTO", dt, party, [line], order_ref=order_ref
+                )
+                d.destroy()
+                self.reload_book()
+                self.integrated_commerce()
+
+            form(
+                d,
+                "Integrated sales invoice",
+                "Posts inventory deduction, COGS, revenue, customer outstanding, and PDF in one atomic transaction.",
+                [
+                    ("Ref (blank=AUTO)", ""),
+                    ("Date", today()),
+                    ("Customer", self.ledgers("Customers")),
+                    ("SKU (optional)", ""),
+                    ("Description", ""),
+                    ("Qty", "1"),
+                    ("Unit", "Base"),
+                    ("Rate INR", ""),
+                    ("Discount INR", "0"),
+                    ("HSN/SAC", ""),
+                    ("Order ref (opt)", ""),
+                ],
+                save,
+                "Post invoice",
+            )
+
+        d, _tree = grid(
+            self.root,
+            "Integrated orders & invoices",
+            "Single-transaction sales, purchases, orders, returns and replacements linking stock, GST, outstanding and reports.",
+            ["Date", "Type", "Ref", "Party", "Supply", "Status", "Total", "Tax", "COGS"],
+            rows,
+            inspect,
+            "View / PDF",
+        )
+        if self.role != "Viewer":
+            button(d, "New integrated sale", lambda: checked(d, new_sale), True).pack(
+                before=d.winfo_children()[0], side="bottom", pady=6
+            )
 
     def directory(self):
         with b.transaction(self.path) as db:

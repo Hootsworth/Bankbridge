@@ -19,6 +19,7 @@ class Operations(TaxCentre, StockView):
 
         choices = [
             ("Inventory…", self.stock),
+            ("Integrated POS…", self.integrated_pos),
             ("Compliance…", self.compliance),
             ("Counter sales", self.counter_sales),
             ("Projects & budgets", self.projects),
@@ -139,6 +140,76 @@ class Operations(TaxCentre, StockView):
         if history:
             button(bar, "Activity", lambda: checked(d, show)).pack(side="right")
         return d
+
+    def integrated_pos(self):
+        import unified_commerce as uc
+        from local_ui import checked
+
+        with b.transaction(self.path) as db:
+            active_shifts = [
+                r["ref"]
+                for r in op.events(db, "Shift")
+                if not op.find(db, "Close shift", r["ref"], False)
+            ]
+        docs_list = [r for r in uc.list_docs(self.path) if r["doc_type"] == "POS Sale"]
+        rows = [
+            (r["date"], r["ref"], r["supply_type"], b.rupees(r["total_paise"]), b.rupees(r["tax_paise"]), b.rupees(r["cogs_paise"]))
+            for r in docs_list
+        ]
+
+        def new_pos():
+            if not active_shifts:
+                raise ValueError("Open a counter shift in Operations → Counter sales first.")
+
+            def save(shift, ref, dt, sku, desc, qty, rate, cash, card, upi, gstin_val, hsn):
+                uc.pos_sale(
+                    self.path,
+                    shift,
+                    ref or "AUTO",
+                    dt,
+                    [dict(sku=sku, description=desc or "POS Item", qty=qty, rate=rate, hsn=hsn)],
+                    cash,
+                    card,
+                    upi,
+                    gstin=gstin_val,
+                )
+                d.destroy()
+                self.reload_book()
+                self.integrated_pos()
+
+            form(
+                d,
+                "Integrated POS sale",
+                "Deducts inventory, computes GST, posts COGS and updates shift Cash/Card/UPI totals in one transaction.",
+                [
+                    ("Shift", active_shifts),
+                    ("Ref (blank=AUTO)", ""),
+                    ("Date", today()),
+                    ("SKU (optional)", ""),
+                    ("Description", "Counter item"),
+                    ("Qty", "1"),
+                    ("Rate INR", ""),
+                    ("Cash INR", "0"),
+                    ("Card INR", "0"),
+                    ("UPI INR", "0"),
+                    ("GSTIN (opt)", ""),
+                    ("HSN (opt)", ""),
+                ],
+                save,
+                "Complete sale",
+            )
+
+        d, _tree = grid(
+            self.root,
+            "Integrated POS sales",
+            f"Open shifts: {', '.join(active_shifts) or 'none'} · Every sale updates stock, GST, revenue, COGS and shift tenders together.",
+            ["Date", "Ref", "Supply", "Total", "Tax", "COGS"],
+            rows,
+        )
+        if self.role != "Viewer":
+            button(d, "New POS sale", lambda: checked(d, new_pos), True).pack(
+                before=d.winfo_children()[0], side="bottom", pady=6
+            )
 
     def counter_sales(self):
         rows = []

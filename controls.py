@@ -314,7 +314,7 @@ def verify(path):
         ver = db.execute("PRAGMA user_version").fetchone()[0]
         if (
             db.execute("PRAGMA application_id").fetchone()[0] != b.APP_ID
-            or ver not in (2, 3)
+            or ver not in (2, 3, 4)
         ):
             raise ValueError(
                 "Unsupported backup format. Use the Lakeside version that created it."
@@ -340,7 +340,7 @@ def verify(path):
             ):
                 raise ValueError(f"Voucher {ref} is damaged. Try an earlier backup.")
             journal_map[seq] = sorted((c, v) for c, v in lines)
-        if ver == 3:
+        if ver >= 3:
             meta_rows = dict(
                 db.execute("SELECT code, ledger_id FROM ledger_meta").fetchall()
             )

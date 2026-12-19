@@ -48,7 +48,16 @@ jobs:
           cat > notes.md <<'NOTES'
           Portable Lakeside for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Lakeside.exe on Windows, Lakeside.app on macOS, or ./Lakeside on Linux. Python is included.
 
-          **Upgrade** — Close the old app and copy your original company file before upgrading. Use 5.6.1 for upgraded books. Older versions lack the new controls. Working files are unencrypted. Keep your backup and Owner passwords safe.
+          **Upgrade** — Close the old app and copy your original company file before upgrading. Use 5.6.2 for upgraded books. Older versions lack the new controls. Working files are unencrypted. Keep your backup and Owner passwords safe.
+
+          **5.6.2 · Phase 2 unified inventory, invoicing, orders, POS and GST**
+
+          - Schema v4 additive migration adding `party_addresses`, `unit_conversions`, `commercial_docs`, and `commercial_lines` with reversible Owner-only `v4 → v3` rollback.
+          - Single-transaction multi-item sales and purchase invoices integrating inventory deduction/receipt, proportional landed freight, COGS, revenue, inward/outward GST (including RCM), `Supply` events for GSTR-1/3B, customer/supplier outstanding, and bilingual PDF generation with QR codes.
+          - Multi-item sales and purchase orders with automatic stock reservation, partial fulfilment, cancellation releasing holds, linked credit/debit-note returns with optional restock and auto-allocation, and linked replacements.
+          - Multiple customer and supplier billing/shipping addresses (`Trade & banking → Party addresses…`) and integrated commercial workspace (`Trade & banking → Integrated orders & invoices…`).
+          - Integrated POS sale and refund (`Operations → Integrated POS…`) posting shift-linked Cash/Card/UPI tenders, stock deduction/return, COGS, and GST together with exact shift reconciliation.
+          - Fractional stock quantities (milli-units, 3 decimals), multi-unit conversions, atomic bulk serial receipts, and linked sales/purchase stock returns.
 
           **5.6.1 · Phase 1 core accounting, voucher management and data integrity**
 
@@ -69,7 +78,7 @@ jobs:
           - 5.4 · FIFO, moving and batch averages, landed charges, control accounts and backdated cost adjustments.
           - 5.5 · Reservations, shortfalls, transit, consignment and customer custody.
           - 5.6 · Recipes, production orders, WIP, overheads, recovery and actual yield.
-          - Use whole units. Inventory posts its own sales and purchases. Avoid duplicate entry in POS or GST worksheets. Splitting is disabled after stock movements.
+          - Legacy Inventory screens use whole units, while Integrated orders, invoices, POS, and unit conversions support fractional quantities (3 decimals) and post stock, COGS, GST, and outstanding in one transaction. Splitting is disabled after stock movements.
 
           **Books → Operations → Tax centre** — Offline preview. Test on a copy with your accountant. No portal connection, official file generation, automatic credit claim or built-in FVU validation.
 
@@ -86,11 +95,11 @@ jobs:
           - 3.0–3.2 · Party terms and limits, invoices and returns, ageing and local reminders.
           - 3.3–3.5 · Import statements into Books, reconcile transfers, handle cheques and review gateway and marketplace payouts with a CSV template.
           - 3.6 · Simulated payments and feed with consent and separate approval. No live bank connection, fund transfers or statutory invoice generation.
-          - Use the version menu in 3.6, 3.9, 4.6, 4.9 or 5.6 to update or install 5.6.1 manually. Desktop builds check GitHub for updates, verify downloads and ask before restarting. Disable automatic downloads in the version menu. Source installations update manually.
+          - Use the version menu in 3.6, 3.9, 4.6, 4.9, 5.6 or 5.6.1 to update or install 5.6.2 manually. Desktop builds check GitHub for updates, verify downloads and ask before restarting. Disable automatic downloads in the version menu. Source installations update manually.
           - 2.7 · Review aged balances under Outstanding. Match payments, split receipts across bills and undo individual matches.
           - 2.8 · Add Owners, Bookkeepers and Viewers. Review audit events and lock or reopen periods. Roles apply inside Books only.
           - 2.9 · Create verified encrypted backups and restore to a new file. Close completed April–March years with a mandatory pre-close backup and permanent year lock.
-          - [Books guide and limitations](https://github.com/Hootsworth/Bankbridge/blob/v5.6.1/BOOKS.md). Books remains separate from Tally Connect.
+          - [Books guide and limitations](https://github.com/Hootsworth/Bankbridge/blob/v5.6.2/BOOKS.md). Books remains separate from Tally Connect.
           - CSV imports include format guides, blank templates and downloadable issue reports.
           - Tally Connect includes sales and purchase registers, credit and debit notes, item lines and approval for new parties.
           - Compare exported B2B invoice data with GSTR-1 and GSTR-2B files locally. No filing or automatic tax adjustments.

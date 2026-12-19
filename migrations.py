@@ -7,8 +7,8 @@ from pathlib import Path
 import sqlite3
 from contextlib import closing
 
-SCHEMA_VERSION = 3
-SUPPORTED_VERSIONS = (1, 2, 3)
+SCHEMA_VERSION = 4
+SUPPORTED_VERSIONS = (1, 2, 3, 4)
 
 BUILTIN_TYPES = (
     "Payment",
@@ -176,6 +176,103 @@ SYSTEM_ROLES = {
     "production wip": "production_wip",
 }
 
+V4_TABLE_STATEMENTS = (
+    """CREATE TABLE IF NOT EXISTS party_addresses(
+        id INTEGER PRIMARY KEY,
+        account_code TEXT NOT NULL REFERENCES accounts(code),
+        label TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        address TEXT NOT NULL,
+        state_code TEXT NOT NULL DEFAULT '',
+        gstin TEXT NOT NULL DEFAULT '',
+        is_default INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(account_code, label)
+    )""",
+    """CREATE TABLE IF NOT EXISTS unit_conversions(
+        sku TEXT NOT NULL,
+        unit_key TEXT NOT NULL,
+        unit_name TEXT NOT NULL,
+        factor_milli INTEGER NOT NULL,
+        PRIMARY KEY(sku, unit_key)
+    )""",
+    """CREATE TABLE IF NOT EXISTS commercial_docs(
+        id INTEGER PRIMARY KEY,
+        ref TEXT UNIQUE NOT NULL,
+        display_ref TEXT NOT NULL,
+        doc_type TEXT NOT NULL,
+        day TEXT NOT NULL,
+        party_code TEXT NOT NULL REFERENCES accounts(code),
+        billing_address TEXT NOT NULL DEFAULT '',
+        shipping_address TEXT NOT NULL DEFAULT '',
+        gstin TEXT NOT NULL DEFAULT '',
+        recipient_gstin TEXT NOT NULL DEFAULT '',
+        place_of_supply TEXT NOT NULL DEFAULT '',
+        supply_type TEXT NOT NULL DEFAULT 'Non-GST',
+        pricing TEXT NOT NULL DEFAULT 'Exclusive',
+        parent_doc_id INTEGER REFERENCES commercial_docs(id),
+        status TEXT NOT NULL DEFAULT 'Open',
+        subtotal_paise INTEGER NOT NULL,
+        discount_paise INTEGER NOT NULL DEFAULT 0,
+        tax_paise INTEGER NOT NULL DEFAULT 0,
+        total_paise INTEGER NOT NULL,
+        cogs_paise INTEGER NOT NULL DEFAULT 0,
+        seq INTEGER UNIQUE REFERENCES journal(seq),
+        pdf BLOB,
+        memo TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS commercial_lines(
+        id INTEGER PRIMARY KEY,
+        doc_id INTEGER NOT NULL REFERENCES commercial_docs(id),
+        line_no INTEGER NOT NULL,
+        sku TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL,
+        ledger_code TEXT NOT NULL REFERENCES accounts(code),
+        hsn TEXT NOT NULL DEFAULT '',
+        qty_milli INTEGER NOT NULL,
+        unit TEXT NOT NULL DEFAULT '',
+        base_qty_milli INTEGER NOT NULL,
+        rate_paise INTEGER NOT NULL,
+        discount_paise INTEGER NOT NULL DEFAULT 0,
+        taxable_paise INTEGER NOT NULL,
+        cgst_paise INTEGER NOT NULL DEFAULT 0,
+        sgst_paise INTEGER NOT NULL DEFAULT 0,
+        igst_paise INTEGER NOT NULL DEFAULT 0,
+        cess_paise INTEGER NOT NULL DEFAULT 0,
+        line_total_paise INTEGER NOT NULL,
+        batch TEXT NOT NULL DEFAULT '',
+        location TEXT NOT NULL DEFAULT '',
+        reservation_ref TEXT NOT NULL DEFAULT '',
+        parent_line_id INTEGER REFERENCES commercial_lines(id),
+        fulfilled_qty_milli INTEGER NOT NULL DEFAULT 0,
+        returned_qty_milli INTEGER NOT NULL DEFAULT 0,
+        cost_paise INTEGER NOT NULL DEFAULT 0
+    )""",
+)
+
+V4_INDEX_STATEMENTS = (
+    "CREATE INDEX IF NOT EXISTS idx_commercial_docs_party ON commercial_docs(party_code, day)",
+    "CREATE INDEX IF NOT EXISTS idx_commercial_lines_doc ON commercial_lines(doc_id, line_no)",
+)
+
+V4_TABLES_DROP_ORDER = (
+    "commercial_lines",
+    "commercial_docs",
+    "unit_conversions",
+    "party_addresses",
+)
+
+V4_INDEXES_DROP = (
+    "idx_commercial_lines_doc",
+    "idx_commercial_docs_party",
+)
+
+V4_CHECKSUM = hashlib.sha256(
+    "\n".join(V4_TABLE_STATEMENTS + V4_INDEX_STATEMENTS).encode("utf-8")
+).hexdigest()
+
+
 V3_CHECKSUM = hashlib.sha256(
     "\n".join(V3_TABLE_STATEMENTS + V3_INDEX_STATEMENTS + V3_TRIGGER_STATEMENTS).encode(
         "utf-8"
@@ -335,6 +432,44 @@ def _upgrade_v2_to_v3(db, *, fail_hook=None):
     )
 
 
+def _upgrade_v3_to_v4(db, *, fail_hook=None):
+    for stmt in V4_TABLE_STATEMENTS:
+        db.execute(stmt)
+    for stmt in V4_INDEX_STATEMENTS:
+        db.execute(stmt)
+    db.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, name, checksum) VALUES(?,?,?)",
+        (4, "phase2-unified-commerce-v4", V4_CHECKSUM),
+    )
+    if fail_hook is not None:
+        fail_hook()
+    db.execute("PRAGMA user_version=4")
+    import controls as ctl
+
+    prev_row = db.execute(
+        "SELECT event_hash FROM audit_chain ORDER BY event_id DESC LIMIT 1"
+    ).fetchone()
+    prev_hash = prev_row[0] if prev_row else "0" * 64
+    actor = "Local owner"
+    try:
+        actor = db.execute("SELECT actor()").fetchone()[0]
+    except sqlite3.OperationalError:
+        pass
+    cur = db.execute(
+        "INSERT INTO events(actor, action, detail) VALUES(?,?,?)",
+        (actor, "Schema upgrade", "v3 → v4"),
+    )
+    ev_id = cur.lastrowid
+    ev_stamp, ev_actor, ev_action, ev_detail = db.execute(
+        "SELECT stamp, actor, action, detail FROM events WHERE id=?", (ev_id,)
+    ).fetchone()
+    new_hash = event_digest(ev_id, prev_hash, ev_stamp, ev_actor, ev_action, ev_detail)
+    db.execute(
+        "INSERT INTO audit_chain(event_id, prev_hash, event_hash) VALUES(?,?,?)",
+        (ev_id, prev_hash, new_hash),
+    )
+
+
 def upgrade(db, *, target=SCHEMA_VERSION, fail_hook=None):
     """Upgrade database schema inside the caller's existing transaction."""
     if target not in SUPPORTED_VERSIONS:
@@ -346,8 +481,11 @@ def upgrade(db, *, target=SCHEMA_VERSION, fail_hook=None):
         ctl._upgrade_v1_to_v2(db)
         ver = 2
     if ver == 2 and target >= 3:
-        _upgrade_v2_to_v3(db, fail_hook=fail_hook)
+        _upgrade_v2_to_v3(db, fail_hook=fail_hook if target == 3 else None)
         ver = 3
+    if ver == 3 and target >= 4:
+        _upgrade_v3_to_v4(db, fail_hook=fail_hook)
+        ver = 4
     return ver
 
 
@@ -376,12 +514,12 @@ def history(path):
 
 
 def rollback(path, target_version=2, reason="Migration rollback", *, force=False):
-    """Reversibly roll back a schema v3 company file to v2 (Owner only)."""
+    """Reversibly roll back a company file (v4 -> v3, v3 -> v2, or v4 -> v2) (Owner only)."""
     import books as b
     import controls as ctl
 
-    if target_version != 2:
-        raise ValueError("Only rollback to schema version 2 is supported.")
+    if target_version not in (2, 3):
+        raise ValueError("Only rollback to schema version 2 or 3 is supported.")
     reason = b.label(reason)
     with b.transaction(path, True, owner=True) as db:
         ver = db.execute("PRAGMA user_version").fetchone()[0]
@@ -389,51 +527,78 @@ def rollback(path, target_version=2, reason="Migration rollback", *, force=False
             raise ValueError(
                 f"Company file is already at schema version {ver}."
             )
-        if not force:
-            blockers = []
-            drafts = db.execute(
-                "SELECT count(*) FROM voucher_drafts WHERE status IN ('Draft','Optional','Postdated')"
-            ).fetchone()[0]
-            if drafts:
-                blockers.append(
-                    f"{drafts} unposted draft/optional/postdated voucher(s)"
-                )
-            revs = db.execute(
-                "SELECT count(*) FROM auto_reversals WHERE status='Scheduled'"
-            ).fetchone()[0]
-            if revs:
-                blockers.append(f"{revs} scheduled auto-reversal(s)")
-            approvals = db.execute(
-                "SELECT count(*) FROM approval_requests WHERE status='Pending'"
-            ).fetchone()[0]
-            if approvals:
-                blockers.append(f"{approvals} pending approval request(s)")
-            renamed = db.execute(
-                "SELECT count(*) FROM accounts a JOIN ledger_meta m ON m.code=a.code WHERE a.code <> m.name_key"
-            ).fetchone()[0]
-            if renamed:
-                blockers.append(
-                    f"{renamed} renamed ledger(s) whose display name differs from its legacy code"
-                )
-            if blockers:
-                raise ValueError(
-                    "Cannot roll back safely while v3-only state exists: "
-                    + "; ".join(blockers)
-                    + ". Post/resolve them first or pass force=True."
-                )
+        if ver >= 4 and target_version <= 3:
+            if not force:
+                blockers = []
+                docs = db.execute("SELECT count(*) FROM commercial_docs").fetchone()[0]
+                if docs:
+                    blockers.append(f"{docs} integrated commercial document(s)")
+                addrs = db.execute("SELECT count(*) FROM party_addresses").fetchone()[0]
+                if addrs:
+                    blockers.append(f"{addrs} party address(es)")
+                convs = db.execute("SELECT count(*) FROM unit_conversions").fetchone()[0]
+                if convs:
+                    blockers.append(f"{convs} unit conversion(s)")
+                if blockers:
+                    raise ValueError(
+                        "Cannot roll back from v4 safely while v4-only data exists: "
+                        + "; ".join(blockers)
+                        + ". Remove them first or pass force=True."
+                    )
+            for idx in V4_INDEXES_DROP:
+                db.execute(f"DROP INDEX IF EXISTS {idx}")
+            for tbl in V4_TABLES_DROP_ORDER:
+                db.execute(f"DROP TABLE IF EXISTS {tbl}")
+            db.execute("DELETE FROM schema_migrations WHERE version=4")
+            db.execute("PRAGMA user_version=3")
+            ctl.audit(db, "Schema rollback", f"v4 → v3 · {reason}")
+            ver = 3
+        if ver == 3 and target_version == 2:
+            if not force:
+                blockers = []
+                drafts = db.execute(
+                    "SELECT count(*) FROM voucher_drafts WHERE status IN ('Draft','Optional','Postdated')"
+                ).fetchone()[0]
+                if drafts:
+                    blockers.append(
+                        f"{drafts} unposted draft/optional/postdated voucher(s)"
+                    )
+                revs = db.execute(
+                    "SELECT count(*) FROM auto_reversals WHERE status='Scheduled'"
+                ).fetchone()[0]
+                if revs:
+                    blockers.append(f"{revs} scheduled auto-reversal(s)")
+                approvals = db.execute(
+                    "SELECT count(*) FROM approval_requests WHERE status='Pending'"
+                ).fetchone()[0]
+                if approvals:
+                    blockers.append(f"{approvals} pending approval request(s)")
+                renamed = db.execute(
+                    "SELECT count(*) FROM accounts a JOIN ledger_meta m ON m.code=a.code WHERE a.code <> m.name_key"
+                ).fetchone()[0]
+                if renamed:
+                    blockers.append(
+                        f"{renamed} renamed ledger(s) whose display name differs from its legacy code"
+                    )
+                if blockers:
+                    raise ValueError(
+                        "Cannot roll back safely while v3-only state exists: "
+                        + "; ".join(blockers)
+                        + ". Post/resolve them first or pass force=True."
+                    )
 
-        actor = db.execute("SELECT actor()").fetchone()[0]
-        for trg in V3_TRIGGERS_DROP:
-            db.execute(f"DROP TRIGGER IF EXISTS {trg}")
-        for idx in V3_INDEXES_DROP:
-            db.execute(f"DROP INDEX IF EXISTS {idx}")
-        for tbl in V3_TABLES_DROP_ORDER:
-            db.execute(f"DROP TABLE IF EXISTS {tbl}")
-        db.execute("PRAGMA user_version=2")
-        db.execute(
-            "INSERT INTO events(actor, action, detail) VALUES(?,?,?)",
-            (actor, "Schema rollback", f"v{ver} → v{target_version} · {reason}"),
-        )
+            actor = db.execute("SELECT actor()").fetchone()[0]
+            for trg in V3_TRIGGERS_DROP:
+                db.execute(f"DROP TRIGGER IF EXISTS {trg}")
+            for idx in V3_INDEXES_DROP:
+                db.execute(f"DROP INDEX IF EXISTS {idx}")
+            for tbl in V3_TABLES_DROP_ORDER:
+                db.execute(f"DROP TABLE IF EXISTS {tbl}")
+            db.execute("PRAGMA user_version=2")
+            db.execute(
+                "INSERT INTO events(actor, action, detail) VALUES(?,?,?)",
+                (actor, "Schema rollback", f"v{ver} → v{target_version} · {reason}"),
+            )
 
     ctl.verify(path)
     return target_version
