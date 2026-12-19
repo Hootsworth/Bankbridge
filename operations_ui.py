@@ -20,31 +20,62 @@ class Operations(TaxCentre, StockView, PayrollView, CollaborationView, Extension
     def ops_menu(self, head):
         from local_ui import checked
 
-        choices = [
-            ("Command palette (Ctrl+K)…", self.command_palette),
-            ("Dashboard & diagnostics…", self.dashboard_view),
-            ("Extensions, API & custom…", self.extensions_view),
-            ("Toggle dark mode", self.toggle_dark_mode),
-            ("Inventory…", self.stock),
-            ("Job work…", self.job_work),
-            ("Employees & attendance…", self.employees_view),
-            ("Payroll & compliance…", self.payroll_view),
-            ("CA workspace…", self.ca_workspace_view),
-            ("Multi-user server…", self.multiuser_view),
-            ("Branch sync…", self.branch_sync_view),
-            ("Integrated POS…", self.integrated_pos),
-            ("Compliance…", self.compliance),
-            ("Counter sales", self.counter_sales),
-            ("Projects & budgets", self.projects),
-            ("Foreign currency", self.foreign),
-            ("Cash & forecasts", self.cash_flows),
-            ("Fixed assets", self.assets),
-            ("GST worksheets", self.tax),
-            ("Tax centre…", self.tax_centre),
-            ("Consolidate companies…", self.consolidate),
-        ]
+        company = [("Consolidate companies…", self.consolidate)]
         if self.role == "Owner":
-            choices.append(("Split closed year…", self.split_year))
+            company.append(("Split closed year…", self.split_year))
+        choices = [
+            ("Command palette…", self.command_palette),
+            ("Dashboard & diagnostics…", self.dashboard_view),
+            (
+                "Stock & sales",
+                [
+                    ("Inventory…", self.stock),
+                    ("Job work…", self.job_work),
+                    ("Integrated POS…", self.integrated_pos),
+                    ("Counter sales…", self.counter_sales),
+                ],
+            ),
+            (
+                "People & payroll",
+                [
+                    ("Employees & attendance…", self.employees_view),
+                    ("Payroll & compliance…", self.payroll_view),
+                ],
+            ),
+            (
+                "Tax & compliance",
+                [
+                    ("GST worksheets…", self.tax),
+                    ("Tax centre…", self.tax_centre),
+                    ("Compliance reports…", self.compliance),
+                ],
+            ),
+            (
+                "Finance & planning",
+                [
+                    ("Projects & budgets…", self.projects),
+                    ("Foreign currency…", self.foreign),
+                    ("Cash & forecasts…", self.cash_flows),
+                    ("Fixed assets…", self.assets),
+                ],
+            ),
+            (
+                "Company & collaboration",
+                [
+                    ("CA workspace…", self.ca_workspace_view),
+                    ("Multi-user server…", self.multiuser_view),
+                    ("Branch sync…", self.branch_sync_view),
+                ]
+                + company,
+            ),
+            (
+                "Tools",
+                [
+                    ("Extensions, API & custom fields…", self.extensions_view),
+                    ("Toggle dark mode", self.toggle_dark_mode),
+                ],
+            ),
+        ]
         menu_button(
             head, "Operations", choices, lambda fn: checked(self.root, fn)
         ).pack(side="right")

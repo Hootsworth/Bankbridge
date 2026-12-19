@@ -15,8 +15,26 @@ BLUE = "#2452A4"
 TEAL = "#08735D"
 
 PALETTES = {
-    "light": dict(BG=BG, WHITE=WHITE, INK=INK, NAV=NAV, MUTED=MUTED, LINE=LINE, BLUE=BLUE, TEAL=TEAL),
-    "dark": dict(BG="#14181F", WHITE="#1C222B", INK="#E6ECF2", NAV="#0D1117", MUTED="#9AA6B5", LINE="#2C3542", BLUE="#4F80D9", TEAL="#2DA48B"),
+    "light": dict(
+        BG=BG,
+        WHITE=WHITE,
+        INK=INK,
+        NAV=NAV,
+        MUTED=MUTED,
+        LINE=LINE,
+        BLUE=BLUE,
+        TEAL=TEAL,
+    ),
+    "dark": dict(
+        BG="#14181F",
+        WHITE="#1C222B",
+        INK="#E6ECF2",
+        NAV="#0D1117",
+        MUTED="#9AA6B5",
+        LINE="#2C3542",
+        BLUE="#4F80D9",
+        TEAL="#2DA48B",
+    ),
 }
 
 
@@ -25,11 +43,28 @@ def apply_theme(root, mode="light"):
     st = ttk.Style(root)
     st.theme_use("clam")
     st.configure(".", font=font(), background=pal["WHITE"], foreground=pal["INK"])
-    st.configure("TButton", background=pal["WHITE"], foreground=pal["INK"], bordercolor=pal["LINE"])
-    st.configure("Accent.TButton", background=pal["BLUE"], foreground="#FFFFFF", bordercolor=pal["BLUE"])
-    st.configure("Treeview", background=pal["WHITE"], fieldbackground=pal["WHITE"], foreground=pal["INK"])
+    st.configure(
+        "TButton",
+        background=pal["WHITE"],
+        foreground=pal["INK"],
+        bordercolor=pal["LINE"],
+    )
+    st.configure(
+        "Accent.TButton",
+        background=pal["BLUE"],
+        foreground="#FFFFFF",
+        bordercolor=pal["BLUE"],
+    )
+    st.configure(
+        "Treeview",
+        background=pal["WHITE"],
+        fieldbackground=pal["WHITE"],
+        foreground=pal["INK"],
+    )
     root.configure(bg=pal["BG"])
     return pal
+
+
 FONT = (
     "Segoe UI"
     if sys.platform == "win32"
@@ -311,7 +346,15 @@ def menu_button(parent, title, items, dispatch=lambda fn: fn(), primary=False):
         parent, text=title, style="Primary.TMenubutton" if primary else "TMenubutton"
     )
     menu = tk.Menu(b, tearoff=False, font=font(14))
-    for name, fn in items:
-        menu.add_command(label=name, command=lambda f=fn: dispatch(f))
+    for name, action in items:
+        if callable(action):
+            menu.add_command(label=name, command=lambda fn=action: dispatch(fn))
+        else:
+            submenu = tk.Menu(menu, tearoff=False, font=font(14))
+            for caption, callback in action:
+                submenu.add_command(
+                    label=caption, command=lambda fn=callback: dispatch(fn)
+                )
+            menu.add_cascade(label=name, menu=submenu)
     b.config(menu=menu)
     return b

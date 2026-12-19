@@ -4,7 +4,7 @@
 
 Lakeside is an offline-first accounting desktop app. Choose Books for independent INR ledgers or Tally Connect for the existing TallyPrime integration. They use separate stores. Opening a company never migrates or synchronises it automatically.
 
-## Lakeside Desktop 6.6.0
+## Lakeside Desktop 6.6.1
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 
@@ -16,7 +16,7 @@ Lakeside is a native desktop application for Indian bank statements, invoice imp
 
 **Trade & banking** — Track customer and supplier terms, enter invoices and returns, review overdue balances and draft reminders. Import statements directly into Books, reconcile bank entries, handle cheques and record gateway payouts. The payment simulator uses local test instructions only.
 
-**New in 6.6.0 (Phases 5 & 6)** — Schema v8 adds the multi-client CA workspace (strict reviewer isolation, closing checklists, review notes, delegated approvals), stdlib multi-user server (WAL, per-company `RLock`, bearer sessions, `Idempotency-Key`, `expected_seq` `409` guard), branch synchronisation (HMAC-SHA256 packages, inbox idempotency, conflict resolution, consolidated Trial Balance), Developer API v1 ([API.md](API.md)) with read-only `ReportingDriver`, scoped keys, HMAC webhooks and CSV/XML interchange, permissioned declarative extensions (rejecting raw `.tdl`/`.tcp`/binaries) with typed custom fields, voucher forms, AST-safe report designer and TDL helper, plus `Ctrl+K`/`Cmd+K` global command palette, dashboard & diagnostics, dark mode, recent companies, interactive sample company, approval-gated messaging, and reversible `v8 → v7 → v6 → v5 → v4 → v3 → v2` rollback.
+**In 6.6.0 (Phases 5 & 6)** — Schema v8 adds the multi-client CA workspace (strict reviewer isolation, closing checklists, review notes, delegated approvals), stdlib multi-user server (WAL, per-company `RLock`, bearer sessions, `Idempotency-Key`, `expected_seq` `409` guard), branch synchronisation (HMAC-SHA256 packages, inbox idempotency, conflict resolution, consolidated Trial Balance), Developer API v1 ([API.md](API.md)) with read-only `ReportingDriver`, scoped keys, HMAC webhooks and CSV/XML interchange, permissioned declarative extensions (rejecting raw `.tdl`/`.tcp`/binaries) with typed custom fields, voucher forms, AST-safe report designer and TDL helper, plus `Ctrl+K`/`Cmd+K` global command palette, dashboard & diagnostics, dark mode, recent companies, interactive sample company, approval-gated messaging, and reversible `v8 → v7 → v6 → v5 → v4 → v3 → v2` rollback.
 
 **New in 6.0.0 (Phases 3 & 4)** — Schema v6 adds Job Work Out/In (with GST Sec 143 ageing) and E5 production extensions (partial finish, WIP write-off, cancel, multi-level MRP), employee management/attendance/effective-dated revisions, idempotent payroll with payslip PDFs, advances, bank advice, F&F settlements, period/state PF/ESI/PT/TDS with independent `payroll_access`, inward GST/RCM/Sec 17(5)/specific-unit cess, Export/SEZ with payment, partial GST advances, Composition CMP-08, GSTR-1/1A/3B/2B offline JSON with strict Sec 49/Rule 88A ITC offset, shared TDS/TCS challans, certificate PDFs, NSDL/Protean FVU generator/validator, MSME Sec 15/16/43B(h)/Form-1, Schedule III Division I Financial Statements, signed Form 3CD/MCA Rule 11(g) Audit Pack, reversible `v6 → v5 → v4 → v3 → v2` rollback, and the Windows updater rename-race fix.
 
