@@ -314,7 +314,7 @@ def verify(path):
         ver = db.execute("PRAGMA user_version").fetchone()[0]
         if (
             db.execute("PRAGMA application_id").fetchone()[0] != b.APP_ID
-            or ver not in (2, 3, 4, 5, 6, 7, 8)
+            or ver not in (2, 3, 4, 5, 6, 7, 8, 9)
         ):
             raise ValueError(
                 "Unsupported backup format. Use the Lakeside version that created it."

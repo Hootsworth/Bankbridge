@@ -1568,6 +1568,8 @@ def main():
                 gui.local.dashboard_view,
                 gui.local.extensions_view,
                 gui.local.command_palette,
+                gui.local.tally_migration_view,
+                gui.local.security_ops_view,
                 gui.local.access,
                 gui.local.history,
                 gui.local.lock_period,

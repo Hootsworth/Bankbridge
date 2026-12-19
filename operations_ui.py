@@ -14,15 +14,24 @@ from stock_ui import StockView
 from payroll_ui import PayrollView
 from collab_ui import CollaborationView
 from extensions_ui import ExtensionsView
+from security_ui import SecurityView
 
 
-class Operations(TaxCentre, StockView, PayrollView, CollaborationView, ExtensionsView):
+class Operations(
+    TaxCentre, StockView, PayrollView, CollaborationView, ExtensionsView, SecurityView
+):
     def ops_menu(self, head):
         from local_ui import checked
 
         company = [("Consolidate companies…", self.consolidate)]
         if self.role == "Owner":
-            company.append(("Split closed year…", self.split_year))
+            company.extend(
+                [
+                    ("Split closed year…", self.split_year),
+                    ("Migrate Tally XML or JSON…", self.tally_migration_view),
+                    ("Security & backups…", self.security_ops_view),
+                ]
+            )
         choices = [
             ("Command palette…", self.command_palette),
             ("Dashboard & diagnostics…", self.dashboard_view),
@@ -197,21 +206,40 @@ class Operations(TaxCentre, StockView, PayrollView, CollaborationView, Extension
             ]
         docs_list = [r for r in uc.list_docs(self.path) if r["doc_type"] == "POS Sale"]
         rows = [
-            (r["date"], r["ref"], r["supply_type"], b.rupees(r["total_paise"]), b.rupees(r["tax_paise"]), b.rupees(r["cogs_paise"]))
+            (
+                r["date"],
+                r["ref"],
+                r["supply_type"],
+                b.rupees(r["total_paise"]),
+                b.rupees(r["tax_paise"]),
+                b.rupees(r["cogs_paise"]),
+            )
             for r in docs_list
         ]
 
         def new_pos():
             if not active_shifts:
-                raise ValueError("Open a counter shift in Operations → Counter sales first.")
+                raise ValueError(
+                    "Open a counter shift in Operations → Counter sales first."
+                )
 
-            def save(shift, ref, dt, sku, desc, qty, rate, cash, card, upi, gstin_val, hsn):
+            def save(
+                shift, ref, dt, sku, desc, qty, rate, cash, card, upi, gstin_val, hsn
+            ):
                 uc.pos_sale(
                     self.path,
                     shift,
                     ref or "AUTO",
                     dt,
-                    [dict(sku=sku, description=desc or "POS Item", qty=qty, rate=rate, hsn=hsn)],
+                    [
+                        dict(
+                            sku=sku,
+                            description=desc or "POS Item",
+                            qty=qty,
+                            rate=rate,
+                            hsn=hsn,
+                        )
+                    ],
                     cash,
                     card,
                     upi,

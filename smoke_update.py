@@ -42,6 +42,7 @@ for source, expected in [
     ("from562", "5.6.2"),
     ("from600", "6.0.0"),
     ("from660", "6.6.0"),
+    ("from661", "6.6.1"),
 ]:
     spec = importlib.util.spec_from_file_location(
         "previous_updater", source + "/updates.py"

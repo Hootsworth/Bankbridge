@@ -18,6 +18,9 @@ def ensure_table(db):
     db.execute(
         """CREATE TABLE IF NOT EXISTS operations(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,ref TEXT NOT NULL,day TEXT NOT NULL,actor TEXT NOT NULL,info TEXT NOT NULL,seq INTEGER UNIQUE REFERENCES journal(seq), UNIQUE(kind,ref))"""
     )
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_operations_kind_day ON operations(kind, day)"
+    )
     for action in ("UPDATE", "DELETE"):
         db.execute(
             f"CREATE TRIGGER IF NOT EXISTS ops_{action} BEFORE {action} ON operations BEGIN SELECT RAISE(ABORT,'Use a correcting transaction'); END"

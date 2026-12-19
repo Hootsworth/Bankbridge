@@ -7,8 +7,8 @@ from pathlib import Path
 import sqlite3
 from contextlib import closing
 
-SCHEMA_VERSION = 8
-SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8)
+SCHEMA_VERSION = 9
+SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9)
 
 BUILTIN_TYPES = (
     "Payment",
@@ -882,6 +882,76 @@ V8_CHECKSUM = hashlib.sha256(
     "\n".join(V8_TABLE_STATEMENTS + V8_INDEX_STATEMENTS).encode("utf-8")
 ).hexdigest()
 
+V9_TABLE_STATEMENTS = (
+    """CREATE TABLE IF NOT EXISTS user_permissions(
+        user_name TEXT NOT NULL,
+        module TEXT NOT NULL,
+        can_read INTEGER NOT NULL DEFAULT 1,
+        can_write INTEGER NOT NULL DEFAULT 0,
+        can_approve INTEGER NOT NULL DEFAULT 0,
+        max_amount_paise INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(user_name, module)
+    )""",
+    """CREATE TABLE IF NOT EXISTS backup_schedules(
+        id INTEGER PRIMARY KEY,
+        cadence TEXT NOT NULL,
+        target_dir TEXT NOT NULL,
+        retention_count INTEGER NOT NULL DEFAULT 7,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_run_utc TEXT NOT NULL DEFAULT '',
+        updated_by TEXT NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS backup_runs(
+        id INTEGER PRIMARY KEY,
+        schedule_id INTEGER REFERENCES backup_schedules(id),
+        backup_path TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        verified INTEGER NOT NULL DEFAULT 1,
+        status TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS migration_runs(
+        id INTEGER PRIMARY KEY,
+        source_format TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        source_file TEXT NOT NULL,
+        status TEXT NOT NULL,
+        imported_masters INTEGER NOT NULL DEFAULT 0,
+        imported_vouchers INTEGER NOT NULL DEFAULT 0,
+        quarantined_count INTEGER NOT NULL DEFAULT 0,
+        discrepancies_json TEXT NOT NULL DEFAULT '[]',
+        report_json TEXT NOT NULL DEFAULT '{}',
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+)
+
+V9_INDEX_STATEMENTS = (
+    "CREATE INDEX IF NOT EXISTS idx_journal_day_seq ON journal(day, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_allocations_code_day ON allocations(code, day)",
+    "CREATE INDEX IF NOT EXISTS idx_operations_kind_day ON operations(kind, day)",
+    "CREATE INDEX IF NOT EXISTS idx_backup_runs_sched ON backup_runs(schedule_id, created_utc)",
+)
+
+V9_TABLES_DROP_ORDER = (
+    "migration_runs",
+    "backup_runs",
+    "backup_schedules",
+    "user_permissions",
+)
+
+V9_INDEXES_DROP = (
+    "idx_backup_runs_sched",
+    "idx_operations_kind_day",
+    "idx_allocations_code_day",
+    "idx_journal_day_seq",
+)
+
+V9_CHECKSUM = hashlib.sha256(
+    "\n".join(V9_TABLE_STATEMENTS + V9_INDEX_STATEMENTS).encode("utf-8")
+).hexdigest()
+
 
 V3_CHECKSUM = hashlib.sha256(
     "\n".join(V3_TABLE_STATEMENTS + V3_INDEX_STATEMENTS + V3_TRIGGER_STATEMENTS).encode(
@@ -1233,6 +1303,49 @@ def _upgrade_v7_to_v8(db, *, fail_hook=None):
     )
 
 
+def _upgrade_v8_to_v9(db, *, fail_hook=None):
+    for stmt in V9_TABLE_STATEMENTS:
+        db.execute(stmt)
+    has_ops = bool(
+        db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='operations'"
+        ).fetchone()
+    )
+    for stmt in V9_INDEX_STATEMENTS:
+        if "ON operations(" in stmt and not has_ops:
+            continue
+        db.execute(stmt)
+    db.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, name, checksum) VALUES(?,?,?)",
+        (9, "phase7-security-perf-migration-v9", V9_CHECKSUM),
+    )
+    if fail_hook is not None:
+        fail_hook()
+    db.execute("PRAGMA user_version=9")
+    prev_row = db.execute(
+        "SELECT event_hash FROM audit_chain ORDER BY event_id DESC LIMIT 1"
+    ).fetchone()
+    prev_hash = prev_row[0] if prev_row else "0" * 64
+    actor = "Local owner"
+    try:
+        actor = db.execute("SELECT actor()").fetchone()[0]
+    except sqlite3.OperationalError:
+        pass
+    cur = db.execute(
+        "INSERT INTO events(actor, action, detail) VALUES(?,?,?)",
+        (actor, "Schema upgrade", "v8 → v9"),
+    )
+    ev_id = cur.lastrowid
+    ev_stamp, ev_actor, ev_action, ev_detail = db.execute(
+        "SELECT stamp, actor, action, detail FROM events WHERE id=?", (ev_id,)
+    ).fetchone()
+    new_hash = event_digest(ev_id, prev_hash, ev_stamp, ev_actor, ev_action, ev_detail)
+    db.execute(
+        "INSERT INTO audit_chain(event_id, prev_hash, event_hash) VALUES(?,?,?)",
+        (ev_id, prev_hash, new_hash),
+    )
+
+
 def upgrade(db, *, target=SCHEMA_VERSION, fail_hook=None):
     """Upgrade database schema inside the caller's existing transaction."""
     if target not in SUPPORTED_VERSIONS:
@@ -1261,6 +1374,9 @@ def upgrade(db, *, target=SCHEMA_VERSION, fail_hook=None):
     if ver == 7 and target >= 8:
         _upgrade_v7_to_v8(db, fail_hook=fail_hook if target == 8 else None)
         ver = 8
+    if ver == 8 and target >= 9:
+        _upgrade_v8_to_v9(db, fail_hook=fail_hook if target == 9 else None)
+        ver = 9
     return ver
 
 
@@ -1289,12 +1405,12 @@ def history(path):
 
 
 def rollback(path, target_version=2, reason="Migration rollback", *, force=False):
-    """Reversibly roll back a company file (v8 -> v7 -> v6 -> v5 -> v4 -> v3 -> v2) (Owner only)."""
+    """Reversibly roll back a company file (v9 -> v8 -> v7 -> v6 -> v5 -> v4 -> v3 -> v2) (Owner only)."""
     import books as b
     import controls as ctl
 
-    if target_version not in (2, 3, 4, 5, 6, 7):
-        raise ValueError("Only rollback to schema version 2, 3, 4, 5, 6 or 7 is supported.")
+    if target_version not in (2, 3, 4, 5, 6, 7, 8):
+        raise ValueError("Only rollback to schema version 2, 3, 4, 5, 6, 7 or 8 is supported.")
     reason = b.label(reason)
     with b.transaction(path, True, owner=True) as db:
         ver = db.execute("PRAGMA user_version").fetchone()[0]
@@ -1302,6 +1418,32 @@ def rollback(path, target_version=2, reason="Migration rollback", *, force=False
             raise ValueError(
                 f"Company file is already at schema version {ver}."
             )
+        if ver >= 9 and target_version <= 8:
+            if not force:
+                blockers = []
+                for tbl, lbl in (
+                    ("user_permissions", "granular permission(s)"),
+                    ("backup_schedules", "backup schedule(s)"),
+                    ("backup_runs", "backup run(s)"),
+                    ("migration_runs", "migration run(s)"),
+                ):
+                    cnt = db.execute(f"SELECT count(*) FROM {tbl}").fetchone()[0]
+                    if cnt:
+                        blockers.append(f"{cnt} {lbl}")
+                if blockers:
+                    raise ValueError(
+                        "Cannot roll back from v9 safely while v9-only data exists: "
+                        + "; ".join(blockers)
+                        + ". Remove them first or pass force=True."
+                    )
+            for idx in V9_INDEXES_DROP:
+                db.execute(f"DROP INDEX IF EXISTS {idx}")
+            for tbl in V9_TABLES_DROP_ORDER:
+                db.execute(f"DROP TABLE IF EXISTS {tbl}")
+            db.execute("DELETE FROM schema_migrations WHERE version=9")
+            db.execute("PRAGMA user_version=8")
+            ctl.audit(db, "Schema rollback", f"v9 → v8 · {reason}")
+            ver = 8
         if ver >= 8 and target_version <= 7:
             if not force:
                 blockers = []
