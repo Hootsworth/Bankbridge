@@ -457,13 +457,17 @@ ROOTS = {
 
 def controls(db, state, end):
     balances = op.balances(db, end)
-    return [
-        (ledger, amount, balances[b.key(ledger)])
-        for ledger, amount in [
-            (STOCK, sum(state.value(k) for k in state.items)),
-            (WIP, sum(j["cost"] for j in state.jobs.values())),
-        ]
-    ]
+    out = []
+    for ledger, amount in [
+        (STOCK, sum(state.value(k) for k in state.items)),
+        (WIP, sum(j["cost"] for j in state.jobs.values())),
+    ]:
+        try:
+            code = b.resolve_account(db, ledger, allow_archived=True)
+        except ValueError:
+            code = b.key(ledger)
+        out.append((ledger, amount, balances[code]))
+    return out
 
 
 def move(
@@ -492,9 +496,13 @@ def move(
         before = Stock(db)
         if not before.rows:
             for ledger in (STOCK, WIP):
+                try:
+                    ledger_code = b.resolve_account(db, ledger, allow_archived=True)
+                except ValueError:
+                    ledger_code = b.key(ledger)
                 require(
                     not any(
-                        b.key(ledger) == code and amount
+                        ledger_code == code and amount
                         for (raw,) in db.execute("SELECT lines FROM journal")
                         for code, amount in json.loads(raw)
                     ),
@@ -536,7 +544,7 @@ def move(
             co.group(
                 db, party, ("Suppliers",) if action == "Receive" else ("Customers",)
             )
-            party = b.key(party)
+            party = b.resolve_account(db, party, allow_archived=False)
         if action == "Sell":
             v = quote(db, k, listing, dt, n)
         elif action in ("Overhead", "Receive", "By-product", "Scrap", "Count"):

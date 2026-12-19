@@ -3,8 +3,9 @@
 from datetime import date
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
-import books as b, controls as ctl
-from widgets import dialog, panel, label, button, frame, table, MUTED, TEAL
+import json
+import books as b, controls as ctl, governance, migrations
+from widgets import dialog, panel, label, button, frame, table, report, MUTED, TEAL
 
 
 def secret(parent, confirm=True):
@@ -79,6 +80,295 @@ class BookTools:
             f"Verified encrypted backup saved to\n{target}\n\nKeep the password separately. Restore always creates a new company file.",
             parent=self.root,
         )
+
+    def backup_with_recovery(self):
+        target = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Save encrypted backup with recovery codes",
+            initialfile=Path(self.path).stem
+            + "-"
+            + date.today().isoformat()
+            + "-recovery.lsbak",
+            defaultextension=".lsbak",
+        )
+        if not target:
+            return
+        key = secret(self.root)
+        if key is None:
+            return
+        codes = ctl.backup(self.path, target, key, recovery_count=4)
+        text = (
+            f"Encrypted backup saved to:\n{target}\n\n"
+            "Save these recovery codes offline in a separate safe place.\n"
+            "Any single code can restore this archive if you forget the password.\n\n"
+            + "\n".join(codes)
+        )
+
+        def save_codes():
+            out = filedialog.asksaveasfilename(
+                parent=self.root,
+                title="Save recovery codes",
+                initialfile=Path(target).stem + "-codes.txt",
+                defaultextension=".txt",
+            )
+            if out:
+                Path(out).write_text(text + "\n", encoding="utf-8")
+
+        report(self.root, "Backup recovery codes", text, save_codes)
+
+    def access_recovery_codes(self):
+        codes = governance.generate_recovery_codes(self.path, 6)
+        text = (
+            f"{self.company} · Owner access recovery codes\n\n"
+            "Each code works once to reset an Owner password offline.\n"
+            "Generating new codes invalidates previous unused codes.\n\n"
+            + "\n".join(codes)
+        )
+
+        def save_codes():
+            out = filedialog.asksaveasfilename(
+                parent=self.root,
+                title="Save access recovery codes",
+                initialfile=Path(self.path).stem + "-access-codes.txt",
+                defaultextension=".txt",
+            )
+            if out:
+                Path(out).write_text(text + "\n", encoding="utf-8")
+
+        report(self.root, "Owner access recovery codes", text, save_codes)
+
+    def approvals(self):
+        from local_ui import checked, field
+
+        rows = governance.list_approvals(self.path)
+        d = dialog(self.root, "Approvals", 960, 560)
+        p = panel(d)
+        heading(
+            p,
+            "Approval workflows",
+            "Maker-checker controls: a Bookkeeper cannot unlock periods or approve any request. An independent Owner must decide.",
+        )
+        bar = row(p)
+        if self.role != "Viewer":
+            def new_req():
+                sub = dialog(d, "Request approval", 600, 320)
+                q = panel(sub)
+                heading(q, "New approval request", "Submit a period unlock or voucher reversal for independent Owner review.")
+                r1 = row(q)
+                act = field(r1, "Action", "Period unlock", ["Period unlock", "Reverse voucher"], 18)
+                target = field(r1, "Target date / ref", "", width=18)
+                r2 = row(q)
+                extra = field(r2, "New ref (reversal)", "", width=18)
+                why = field(r2, "Reason", "", width=26)
+
+                def submit():
+                    if act.get() == "Period unlock":
+                        payload = dict(through=target.get().strip())
+                        tref = target.get().strip() or "open"
+                    else:
+                        payload = dict(
+                            original=target.get().strip(),
+                            ref=extra.get().strip(),
+                            date=date.today().isoformat(),
+                            reason=why.get().strip(),
+                        )
+                        tref = target.get().strip()
+                    governance.request_approval(self.path, act.get(), tref, payload, why.get())
+                    sub.destroy()
+                    d.destroy()
+                    self.approvals()
+
+                button(q, "Submit request", lambda: checked(sub, submit), True).pack(anchor="e", pady=10)
+
+            button(bar, "New request", new_req, True).pack(side="left", padx=(0, 8))
+
+        if self.role == "Owner":
+            note_entry = field(bar, "Decision note", "", width=26)
+
+            def decide(outcome):
+                if len(tree.selection()) != 1:
+                    raise ValueError("Select one pending approval request.")
+                req_id = int(tree.selection()[0])
+                governance.decide_approval(
+                    self.path, req_id, outcome, note_entry.get().strip() or outcome
+                )
+                d.destroy()
+                self.reload_book()
+                self.approvals()
+
+            button(bar, "Approve", lambda: checked(d, lambda: decide("Approved")), True).pack(side="right", padx=(6, 0))
+            button(bar, "Reject", lambda: checked(d, lambda: decide("Rejected"))).pack(side="right")
+
+        cols = [
+            ("#", 50),
+            ("Action", 130),
+            ("Target", 120),
+            ("Maker", 110),
+            ("Status", 95),
+            ("Approver", 110),
+            ("Reason", 250),
+        ]
+        tree = table(p, cols)
+        for r in rows:
+            tree.insert(
+                "",
+                "end",
+                iid=str(r["id"]),
+                values=(
+                    r["id"],
+                    r["action"],
+                    r["target_ref"],
+                    r["maker"],
+                    r["status"],
+                    r["approver"],
+                    r["reason"],
+                ),
+            )
+
+    def audit_verification(self):
+        from local_ui import checked, field
+
+        state = governance.verify_audit_chain(self.path)
+        d = dialog(self.root, "Audit chain & exports", 780, 440)
+        p = panel(d)
+        status_text = (
+            f"Chain valid · {state['count']} events · Head {state['head_hash'][:20]}…"
+            if state["valid"]
+            else f"TAMPERED · {len(state['issues'])} issue(s): " + "; ".join(state["issues"][:2])
+        )
+        heading(
+            p,
+            "Audit chain & signed exports",
+            status_text,
+        )
+        bar = row(p)
+
+        def export_signed():
+            target = filedialog.asksaveasfilename(
+                parent=d,
+                title="Export digitally signed audit history",
+                initialfile=Path(self.path).stem + "-audit-signed.json",
+                defaultextension=".json",
+            )
+            if not target:
+                return
+            bundle = governance.export_signed_audit(self.path, target)
+            messagebox.showinfo(
+                "Signed audit exported",
+                f"Saved {bundle['payload']['event_count']} events signed with {bundle['key_id']}.\nHead hash: {bundle['payload']['chain_head_hash'][:24]}…",
+                parent=d,
+            )
+
+        def verify_external():
+            src = filedialog.askopenfilename(
+                parent=d,
+                title="Verify signed audit JSON",
+                filetypes=[("JSON", "*.json"), ("All files", "*")],
+            )
+            if not src:
+                return
+            res = governance.verify_signed_audit(src)
+            messagebox.showinfo(
+                "Signature valid",
+                f"Verified {res['event_count']} events for {res['company']}\nKey: {res['key_id']}\nHead: {res['head_hash'][:24]}…",
+                parent=d,
+            )
+
+        button(bar, "Export signed audit…", lambda: checked(d, export_signed), True).pack(
+            side="left", padx=(0, 8)
+        )
+        button(bar, "Verify external export…", lambda: checked(d, verify_external)).pack(
+            side="left"
+        )
+
+        bar2 = row(p)
+        through = field(bar2, "Reconstruct through", self.report_period[1], width=15)
+        before_ref = field(bar2, "Before voucher ref", "", width=18)
+
+        def reconstruct():
+            res = governance.reconstruct_report(
+                self.path,
+                through.get().strip(),
+                before_ref=before_ref.get().strip() or None,
+            )
+            lines = [
+                f"{res['company']} · Through {res['through']} · Cutoff seq #{res['cutoff_seq']}",
+                f"Prior profit: ₹{res['prior']['profit_since_start']}   ·   Current profit: ₹{res['current']['profit_since_start']}",
+                f"Prior assets: ₹{res['prior']['assets']}   ·   Current assets: ₹{res['current']['assets']}",
+                "",
+                "Differences since cutoff:",
+            ]
+            for diff in res["differences"]:
+                lines.append(
+                    f"  {diff['account']}: prior {diff['prior']} → current {diff['current']} (change {diff['change']})"
+                )
+            if not res["differences"]:
+                lines.append("  No differences.")
+            report(d, "Reconstructed prior report", "\n".join(lines))
+
+        button(bar2, "Reconstruct report", lambda: checked(d, reconstruct)).pack(
+            side="left", anchor="s"
+        )
+
+    def schema_manager(self):
+        from local_ui import checked, field
+
+        hist = migrations.history(self.path)
+        with b.transaction(self.path) as db:
+            cur_ver = db.execute("PRAGMA user_version").fetchone()[0]
+        d = dialog(self.root, "Schema & migrations", 760, 460)
+        p = panel(d)
+        heading(
+            p,
+            f"Schema version {cur_ver}",
+            "Versioned migrations protect data integrity. Owners can roll back v3 → v2 when no v3-only pending items exist.",
+        )
+        if self.role == "Owner" and cur_ver == 3:
+            bar = row(p)
+            why = field(bar, "Rollback reason", "", width=30)
+
+            def do_rollback():
+                if not messagebox.askyesno(
+                    "Roll back schema",
+                    "Roll back this company file from schema v3 to schema v2? v3-only metadata tables will be removed after safety checks.",
+                    parent=d,
+                    default="no",
+                ):
+                    return
+                migrations.rollback(
+                    self.path, 2, why.get().strip() or "Owner rollback"
+                )
+                d.destroy()
+                messagebox.showinfo(
+                    "Rollback complete",
+                    "Company file rolled back to schema v2 and verified.",
+                    parent=self.root,
+                )
+                self.reload_book()
+
+            button(bar, "Roll back to v2…", lambda: checked(d, do_rollback)).pack(
+                side="right", anchor="s"
+            )
+        tree = table(
+            p,
+            [
+                ("Version", 80),
+                ("Name", 220),
+                ("Applied UTC", 170),
+                ("Checksum", 220),
+            ],
+        )
+        for item in hist:
+            tree.insert(
+                "",
+                "end",
+                values=(
+                    item["version"],
+                    item["name"],
+                    item["applied_utc"],
+                    item["checksum"][:24],
+                ),
+            )
 
     def restore_book(self):
         source = filedialog.askopenfilename(

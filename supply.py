@@ -297,7 +297,7 @@ def apply_advance(path, ref, dt, advance, invoice):
             raise ValueError(f"Advance {advance} has already been applied.")
         import controls
 
-        party = b.key(target["party"])
+        party = b.resolve_account(db, target["party"], allow_archived=False)
         due = controls.outstanding(db, "9999-12-31").get((party, target["seq"]))
         if not due or due[-1] < source["total"]:
             raise ValueError(

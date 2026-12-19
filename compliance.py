@@ -15,7 +15,7 @@ def classify(path, supplier, dt, size, evidence):
     with op.edit(path, owner=True) as db:
         co.group(db, supplier, ("Suppliers",))
         require(size in CLASSES, "Choose a supplier classification.")
-        key = b.key(supplier)
+        key = b.resolve_account(db, supplier, allow_archived=True)
         require(
             not any(
                 r["party"] == key and r["day"] == dt
@@ -95,6 +95,7 @@ def extract(db, start, end, mode):
             )
         )
     if mode == "Voucher lines":
+        names = dict(db.execute("SELECT code, name FROM accounts"))
         rows = []
         for seq, ref, dt, memo, lines, rev in db.execute(
             "SELECT seq,ref,day,memo,lines,reversal FROM journal WHERE day BETWEEN ? AND ? ORDER BY day,seq",
@@ -105,7 +106,7 @@ def extract(db, start, end, mode):
                     seq,
                     ref,
                     dt,
-                    k,
+                    names.get(k, k),
                     b.rupees(max(0, v)),
                     b.rupees(max(0, -v)),
                     rev or "",
@@ -144,13 +145,21 @@ def extract(db, start, end, mode):
             opening[key] += value
     totals = defaultdict(lambda: [0, 0])
     rows = []
+    inv_codes = {"stock control", "production wip"}
+    if b.has_v3(db):
+        inv_codes.update(
+            r[0]
+            for r in db.execute(
+                "SELECT code FROM ledger_meta WHERE system_role IN ('stock_control','production_wip')"
+            )
+        )
     for code, name, g in db.execute(
         "SELECT code,name,group_name FROM accounts JOIN membership USING(code) ORDER BY group_name,code"
     ):
         root = lb.root(g, groups)
         title = (
             "Inventories"
-            if code in ("stock control", "production wip")
+            if code in inv_codes
             else headings.get(root, "Review classification")
         )
         v = balances[code]

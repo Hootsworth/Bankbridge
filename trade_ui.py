@@ -160,10 +160,14 @@ class Trade:
     def directory(self):
         with b.transaction(self.path) as db:
             profiles = {r[0]: r[1:] for r in db.execute("SELECT * FROM profiles")}
+            code_map = {
+                name: b.resolve_account(db, name, allow_archived=True)
+                for name in self.ledgers("Customers", "Suppliers")
+            }
         rows = []
         for name in self.ledgers("Customers", "Suppliers"):
             contact, billing, shipping, days, cap, rate = profiles.get(
-                b.key(name), ("", "", "", 0, 0, 0)
+                code_map[name], ("", "", "", 0, 0, 0)
             )
             rows.append(
                 (name, contact, billing, shipping, days, b.rupees(cap), b.rupees(rate))
@@ -265,9 +269,13 @@ class Trade:
             lines = [r for r in rows if r[0] == name]
             net = sum(Decimal(r[-2]) * (1 if r[2] == "Bill" else -1) for r in lines)
             with b.transaction(self.path) as db:
-                contact = db.execute(
-                    "SELECT contact FROM profiles WHERE code=?", (b.key(name),)
-                ).fetchone()
+                try:
+                    pcode = b.resolve_account(db, name, allow_archived=True)
+                    contact = db.execute(
+                        "SELECT contact FROM profiles WHERE code=?", (pcode,)
+                    ).fetchone()
+                except ValueError:
+                    contact = None
             text = (
                 f"{self.company} · {end}\n{name} · {contact[0] if contact else ''}\n\nPlease review the following open items.\n"
                 + "\n".join(
@@ -319,10 +327,11 @@ class Trade:
 
     def review_bank(self, bank, source):
         with b.transaction(self.path) as db:
+            bank_code = b.resolve_account(db, bank, allow_archived=True)
             existing = dict(
                 db.execute(
                     "SELECT identity,ref FROM cleared JOIN journal USING(seq) WHERE bank=?",
-                    (b.key(bank),),
+                    (bank_code,),
                 )
             )
         rows = [

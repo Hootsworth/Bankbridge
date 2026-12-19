@@ -189,4 +189,4 @@ class Controls(unittest.TestCase):
         b.create(path, "Old", DATE)
         self.assertEqual(lb.chart(path)[0], "Old")
         with b.transaction(path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)

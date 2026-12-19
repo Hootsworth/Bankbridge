@@ -15,7 +15,7 @@ class SignInRequired(PermissionError):
     pass
 
 
-def upgrade(db):
+def _upgrade_v1_to_v2(db):
     for stmt in (
         "CREATE TABLE users(name TEXT PRIMARY KEY,role TEXT,salt BLOB,digest BLOB)",
         "CREATE TABLE events(id INTEGER PRIMARY KEY,stamp TEXT DEFAULT CURRENT_TIMESTAMP,actor TEXT,action TEXT,detail TEXT)",
@@ -32,6 +32,12 @@ def upgrade(db):
     db.execute(
         "INSERT INTO events(actor,action,detail) SELECT 'Local owner','History started',name || ' · ' || (SELECT count(*) FROM journal) || ' previous vouchers' FROM company"
     )
+
+
+def upgrade(db):
+    import migrations
+
+    return migrations.upgrade(db)
 
 
 def logout(path):
@@ -62,10 +68,34 @@ def authorize(db, path, required):
     db.create_function("role", 0, lambda: role)
 
 
-def audit(db, action, detail):
+def chain_event(db, event_id):
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_chain'"
+    ).fetchone():
+        return
+    import migrations
+
+    row = db.execute(
+        "SELECT stamp, actor, action, detail FROM events WHERE id=?", (event_id,)
+    ).fetchone()
+    if not row:
+        return
+    prev = db.execute(
+        "SELECT event_hash FROM audit_chain ORDER BY event_id DESC LIMIT 1"
+    ).fetchone()
+    prev_hash = prev[0] if prev else "0" * 64
+    cur_hash = migrations.event_digest(event_id, prev_hash, *row)
     db.execute(
+        "INSERT INTO audit_chain(event_id, prev_hash, event_hash) VALUES(?,?,?)",
+        (event_id, prev_hash, cur_hash),
+    )
+
+
+def audit(db, action, detail):
+    cur = db.execute(
         "INSERT INTO events(actor,action,detail) VALUES(actor(),?,?)", (action, detail)
     )
+    chain_event(db, cur.lastrowid)
 
 
 def derive(secret, salt):
@@ -207,6 +237,7 @@ def allocate(path, code, bill, pay, value, day, undo=None, expected=None):
             n = -n
         else:
             n = b.amount(value)
+            code = b.resolve_account(db, code, allow_archived=True)
             rows = outstanding(db, "9999-12-31")
             left, right = rows.get((code, bill)), rows.get((code, pay))
             if not left or not right or left[4] != "Bill" or right[4] != "Credit":
@@ -260,6 +291,19 @@ def allocate(path, code, bill, pay, value, day, undo=None, expected=None):
 
 
 MAGIC = b"Lakeside-2.9-AESGCM:"
+MAGIC_V2 = b"Lakeside-5.7-AESGCM:"
+_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _make_recovery_code():
+    groups = [
+        "".join(secrets.choice(_CODE_ALPHABET) for _ in range(4)) for _ in range(4)
+    ]
+    return "-".join(groups)
+
+
+def _norm_code(value):
+    return "".join(ch for ch in value.upper() if ch.isalnum())
 
 
 def verify(path):
@@ -267,9 +311,10 @@ def verify(path):
         sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
     ) as db:
         db.execute("PRAGMA trusted_schema=OFF")
+        ver = db.execute("PRAGMA user_version").fetchone()[0]
         if (
             db.execute("PRAGMA application_id").fetchone()[0] != b.APP_ID
-            or db.execute("PRAGMA user_version").fetchone()[0] != 2
+            or ver not in (2, 3)
         ):
             raise ValueError(
                 "Unsupported backup format. Use the Lakeside version that created it."
@@ -284,7 +329,8 @@ def verify(path):
         for table in ("events", "users", "years", "voucher_kind"):
             db.execute(f"SELECT 1 FROM {table} LIMIT 1")
         codes = {r[0] for r in db.execute("SELECT code FROM accounts")}
-        for ref, day, raw in db.execute("SELECT ref,day,lines FROM journal"):
+        journal_map = {}
+        for seq, ref, day, raw in db.execute("SELECT seq,ref,day,lines FROM journal"):
             b.iso(day)
             lines = json.loads(raw)
             if (
@@ -293,6 +339,38 @@ def verify(path):
                 or sum(v for _, v in lines)
             ):
                 raise ValueError(f"Voucher {ref} is damaged. Try an earlier backup.")
+            journal_map[seq] = sorted((c, v) for c, v in lines)
+        if ver == 3:
+            meta_rows = dict(
+                db.execute("SELECT code, ledger_id FROM ledger_meta").fetchall()
+            )
+            if set(meta_rows) != codes:
+                raise ValueError(
+                    "Ledger metadata mismatch. Try an earlier backup."
+                )
+            norm_lines = defaultdict(list)
+            for seq, account_code, lid, amt in db.execute(
+                "SELECT seq, account_code, ledger_id, amount FROM journal_lines ORDER BY seq, line_no"
+            ):
+                if meta_rows.get(account_code) != lid:
+                    raise ValueError(
+                        f"Normalized line ledger ID mismatch on voucher {seq}."
+                    )
+                norm_lines[seq].append((account_code, amt))
+            for seq, expected_lines in journal_map.items():
+                if sorted(norm_lines.get(seq, [])) != expected_lines:
+                    raise ValueError(
+                        f"Normalized journal lines differ from voucher {seq}."
+                    )
+            if set(norm_lines) - set(journal_map):
+                raise ValueError("Orphaned rows found in normalized journal lines.")
+            import governance
+
+            chain = governance.verify_audit_chain_db(db)
+            if not chain["valid"]:
+                raise ValueError(
+                    "Audit history integrity check failed: " + "; ".join(chain["issues"][:3])
+                )
         outstanding(db, "9999-12-31")
 
 
@@ -318,10 +396,61 @@ def write_new(path, data, check):
 
 
 def decrypt(path, secret):
+    import base64
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.exceptions import InvalidTag
 
     blob = Path(path).read_bytes()
+    if blob.startswith(MAGIC_V2):
+        rest = blob[len(MAGIC_V2) :]
+        if len(rest) < 4:
+            raise ValueError(
+                "Choose a complete Lakeside encrypted backup (.lsbak). To open a working file use Open company."
+            )
+        hlen = int.from_bytes(rest[:4], "big")
+        if len(rest) < 4 + hlen + 28:
+            raise ValueError(
+                "Damaged Lakeside backup archive. Try another copy."
+            )
+        hbytes = rest[4 : 4 + hlen]
+        payload = rest[4 + hlen :]
+        nonce, ct = payload[:12], payload[12:]
+        try:
+            header = json.loads(hbytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("Damaged backup header. Try another copy.") from exc
+        aad = MAGIC_V2 + rest[:4] + hbytes
+        dek = None
+        candidates = [(secret, header.get("slots", [])[:1])]
+        norm_secret = _norm_code(secret)
+        if len(norm_secret) >= 8:
+            candidates.append((norm_secret, header.get("slots", [])[1:]))
+        for candidate, slots in candidates:
+            for slot in slots:
+                try:
+                    salt = base64.b64decode(slot["salt"])
+                    w_nonce = base64.b64decode(slot["nonce"])
+                    w_ct = base64.b64decode(slot["wrapped"])
+                    iters = int(slot.get("iters", 600000))
+                    kek = hashlib.pbkdf2_hmac(
+                        "sha256", candidate.encode("utf-8"), salt, iters
+                    )
+                    dek = AESGCM(kek).decrypt(w_nonce, w_ct, b"Lakeside-DEK")
+                    break
+                except (InvalidTag, KeyError, ValueError):
+                    continue
+            if dek is not None:
+                break
+        if dek is None:
+            raise ValueError(
+                "Incorrect backup password or recovery code, or damaged archive."
+            )
+        try:
+            return AESGCM(dek).decrypt(nonce, ct, aad)
+        except InvalidTag as exc:
+            raise ValueError(
+                "Incorrect backup password or damaged archive. Check the password or try another copy."
+            ) from exc
     if not blob.startswith(MAGIC) or len(blob) < len(MAGIC) + 44:
         raise ValueError(
             "Choose a complete Lakeside encrypted backup (.lsbak). To open a working file use Open company."
@@ -335,11 +464,14 @@ def decrypt(path, secret):
         )
 
 
-def snapshot(path, target, secret):
+def snapshot(path, target, secret, *, recovery_count=0):
+    import base64
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from tempfile import TemporaryDirectory
 
     password(secret)
+    if not 0 <= recovery_count <= 10:
+        raise ValueError("Choose between 0 and 10 recovery codes.")
     with TemporaryDirectory() as folder:
         copy = Path(folder) / "snapshot"
         with closing(
@@ -348,22 +480,75 @@ def snapshot(path, target, secret):
             src.backup(dest)
         verify(copy)
         raw = copy.read_bytes()
-    salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
-    blob = (
-        MAGIC + salt + nonce + AESGCM(derive(secret, salt)).encrypt(nonce, raw, MAGIC)
-    )
+    recovery_codes = []
+    if recovery_count == 0:
+        salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
+        blob = (
+            MAGIC
+            + salt
+            + nonce
+            + AESGCM(derive(secret, salt)).encrypt(nonce, raw, MAGIC)
+        )
+    else:
+        dek = secrets.token_bytes(32)
+        slots = []
+        pw_salt, pw_nonce = secrets.token_bytes(16), secrets.token_bytes(12)
+        pw_kek = hashlib.pbkdf2_hmac("sha256", secret.encode("utf-8"), pw_salt, 600000)
+        slots.append(
+            dict(
+                kind="password",
+                iters=600000,
+                salt=base64.b64encode(pw_salt).decode("ascii"),
+                nonce=base64.b64encode(pw_nonce).decode("ascii"),
+                wrapped=base64.b64encode(
+                    AESGCM(pw_kek).encrypt(pw_nonce, dek, b"Lakeside-DEK")
+                ).decode("ascii"),
+            )
+        )
+        for _ in range(recovery_count):
+            code = _make_recovery_code()
+            recovery_codes.append(code)
+            r_salt, r_nonce = secrets.token_bytes(16), secrets.token_bytes(12)
+            r_kek = hashlib.pbkdf2_hmac(
+                "sha256", _norm_code(code).encode("utf-8"), r_salt, 200000
+            )
+            slots.append(
+                dict(
+                    kind="recovery",
+                    iters=200000,
+                    salt=base64.b64encode(r_salt).decode("ascii"),
+                    nonce=base64.b64encode(r_nonce).decode("ascii"),
+                    wrapped=base64.b64encode(
+                        AESGCM(r_kek).encrypt(r_nonce, dek, b"Lakeside-DEK")
+                    ).decode("ascii"),
+                )
+            )
+        hbytes = json.dumps({"slots": slots}, separators=(",", ":")).encode("utf-8")
+        hlen = len(hbytes).to_bytes(4, "big")
+        nonce = secrets.token_bytes(12)
+        aad = MAGIC_V2 + hlen + hbytes
+        blob = MAGIC_V2 + hlen + hbytes + nonce + AESGCM(dek).encrypt(nonce, raw, aad)
 
     def check(file):
         if decrypt(file, secret) != raw:
             raise ValueError("Backup verification failed. Choose another location.")
+        if recovery_codes and decrypt(file, recovery_codes[0]) != raw:
+            raise ValueError("Recovery code verification failed. Choose another location.")
 
     write_new(target, blob, check)
+    return recovery_codes
 
 
-def backup(path, target, secret):
+def backup(path, target, secret, *, recovery_count=0):
     with b.transaction(path, True, owner=True) as db:
-        snapshot(path, target, secret)
-        audit(db, "Verified backup", Path(target).name)
+        codes = snapshot(path, target, secret, recovery_count=recovery_count)
+        audit(
+            db,
+            "Verified backup",
+            Path(target).name
+            + (f" · {len(codes)} recovery codes" if codes else ""),
+        )
+        return codes
 
 
 def restore(source, target, secret):
@@ -373,10 +558,11 @@ def restore(source, target, secret):
         verify(file)
         with closing(sqlite3.connect(file)) as db, db:
             db.execute("PRAGMA trusted_schema=OFF")
-            db.execute(
+            cur = db.execute(
                 "INSERT INTO events(actor,action,detail) VALUES('System','Restore',?)",
                 (Path(source).name,),
             )
+            chain_event(db, cur.lastrowid)
 
     write_new(target, raw, check)
     logout(target)
@@ -434,16 +620,29 @@ def close_year(path, target, secret, expected):
         snapshot(path, target, secret)
         seq = None
         if profit:
-            row = db.execute(
-                "SELECT category FROM accounts WHERE code='retained earnings'"
-            ).fetchone()
+            re_code = None
+            row = None
+            if b.has_v3(db):
+                re_row = db.execute(
+                    """SELECT a.code, a.category FROM accounts a
+                       JOIN ledger_meta m ON m.code=a.code
+                       WHERE m.system_role='retained_earnings'"""
+                ).fetchone()
+                if re_row:
+                    re_code, row = re_row[0], (re_row[1],)
             if not row:
-                lb.insert_account(db, "Retained earnings", "Reserves")
+                found = db.execute(
+                    "SELECT category FROM accounts WHERE code='retained earnings'"
+                ).fetchone()
+                if found:
+                    re_code, row = "retained earnings", found
+            if not row:
+                re_code = lb.insert_account(db, "Retained earnings", "Reserves")
             elif row[0] != "equity":
                 raise ValueError(
                     "Retained earnings exists outside equity. Close cancelled. Check your chart of accounts."
                 )
-            lines.append(("retained earnings", -profit))
+            lines.append((re_code, -profit))
         if lines:
             seq = b._record(db, ref, end, "Year-end transfer", lines)
             db.execute("INSERT INTO voucher_kind VALUES(?,'Year close')", (seq,))

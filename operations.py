@@ -78,7 +78,9 @@ def managed(db, seq):
 
 
 def ensure(db, name, root):
-    if not db.execute("SELECT 1 FROM accounts WHERE code=?", (b.key(name),)).fetchone():
+    try:
+        b.resolve_account(db, name, allow_archived=True)
+    except ValueError:
         lb.insert_account(db, name, root)
     co.group(db, name, (root,))
     return name
@@ -446,7 +448,7 @@ def fx_move(path, invoice, ref, dt, rate, value="", bank=""):
             )
             db.execute(
                 "INSERT INTO allocations(code,bill,payment,amount,day) VALUES(?,?,?,?,?)",
-                (b.key(inv["party"]), inv["seq"], seq, cost, dt),
+                (b.resolve_account(db, inv["party"], allow_archived=True), inv["seq"], seq, cost, dt),
             )
             record(
                 db,
@@ -624,7 +626,7 @@ def assets(path, end):
                     "Disposed" if disposed else "Active",
                     b.rupees(a["cost"]),
                     b.rupees(net),
-                    b.rupees(totals[b.key(a["name"])] - net),
+                    b.rupees(totals[b.resolve_account(db, a["name"], allow_archived=True)] - net),
                 )
             )
         return rows
@@ -632,12 +634,12 @@ def assets(path, end):
 
 def analysis(path, begin, end):
     _, _, _, groups, accounts = lb.chart(path)
-    liquid = {
-        b.key(n)
-        for n, g in accounts.items()
-        if lb.root(g, groups) in ("Bank accounts", "Cash in hand")
-    }
     with b.transaction(path) as db:
+        liquid = {
+            c_code
+            for c_code, g in db.execute("SELECT code, group_name FROM membership")
+            if lb.root(g, groups) in ("Bank accounts", "Cash in hand")
+        }
         opening = balances(
             db, (date.fromisoformat(begin) - timedelta(days=1)).isoformat()
         )
@@ -761,6 +763,11 @@ def split(path, company):
         b.create(target, company, day)
         with b.transaction(target, True) as db:
             lb.prepare(db)
+            extra_tables = (
+                "ledger_meta",
+                "ledger_aliases",
+                "voucher_types",
+            )
             for table in (
                 "accounts",
                 "account_groups",
@@ -774,6 +781,22 @@ def split(path, company):
                         + ")",
                         row,
                     )
+            if b.has_v3(src):
+                for table in extra_tables:
+                    for row in src.execute("SELECT * FROM " + table):
+                        db.execute(
+                            f"INSERT OR REPLACE INTO {table} VALUES("
+                            + ",".join("?" for x in row)
+                            + ")",
+                            row,
+                        )
+                for row in src.execute(
+                    "SELECT name, voucher_type, prefix, suffix, width, active FROM voucher_series"
+                ):
+                    db.execute(
+                        "INSERT OR IGNORE INTO voucher_series(name, voucher_type, prefix, suffix, width, next_num, active) VALUES(?,?,?,?,?,1,?)",
+                        row,
+                    )
             entries = defaultdict(list)
             remainder = totals.copy()
             for (code, seq), (name, group, ref, dt, side, n) in items.items():
@@ -785,16 +808,18 @@ def split(path, company):
                     (k, v) for k, v in remainder.items() if v
                 )
             clearing = "Opening transfer"
-            while db.execute(
-                "SELECT 1 FROM accounts WHERE code=?", (b.key(clearing),)
-            ).fetchone():
-                clearing += "x"
+            while True:
+                try:
+                    b.resolve_account(db, clearing, allow_archived=True)
+                    clearing += "x"
+                except ValueError:
+                    break
             if entries:
-                lb.insert_account(db, clearing, "Capital")
+                clearing_code = lb.insert_account(db, clearing, "Capital")
             for i, (ref, lines) in enumerate(entries.items(), 1):
                 n = sum(v for _, v in lines)
                 if n:
-                    lines.append((b.key(clearing), -n))
+                    lines.append((clearing_code, -n))
                 post(db, ref, day, "Opening", lines, "Opening item " + str(i))
             for row in src.execute("SELECT * FROM profiles"):
                 db.execute("INSERT INTO profiles VALUES(?,?,?,?,?,?,?)", row)

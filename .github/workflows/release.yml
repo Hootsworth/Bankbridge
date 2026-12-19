@@ -48,7 +48,17 @@ jobs:
           cat > notes.md <<'NOTES'
           Portable Lakeside for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Lakeside.exe on Windows, Lakeside.app on macOS, or ./Lakeside on Linux. Python is included.
 
-          **Upgrade** — Close the old app and copy your original company file before upgrading. Use 5.6 for upgraded books. Older versions lack the new controls. Working files are unencrypted. Keep your backup and Owner passwords safe.
+          **Upgrade** — Close the old app and copy your original company file before upgrading. Use 5.6.1 for upgraded books. Older versions lack the new controls. Working files are unencrypted. Keep your backup and Owner passwords safe.
+
+          **5.6.1 · Phase 1 core accounting, voucher management and data integrity**
+
+          - Schema v3 additive migration with normalized `journal_lines`, versioned `schema_migrations`, and reversible Owner-only `v3 → v2` rollback.
+          - Permanent ledger IDs (`LDG-...`), safe ledger renaming without rewriting history, aliases, archival and opening suspense review.
+          - Custom voucher types, concurrency-safe automatic numbering series, drafts, optional vouchers, postdated and auto-reversing vouchers, and voucher duplication.
+          - Comparative financial statements (Trial Balance, P&L, Balance Sheet) and complete drill-down from report totals to vouchers and linked source records.
+          - SHA-256 tamper-evident audit hash chain, Ed25519 digitally signed audit exports and offline verification, independent maker-checker approval workflows, and prior report reconstruction.
+          - Backup recovery codes for encrypted `.lsbak` archives and single-use offline Owner access recovery codes.
+          - Unified accounting preview and single-destination posting across Local Books and Tally Connect with shared source IDs (`BB-...` / `LS-...`) and zero cross-destination fallback.
 
           **Books → Operations → Compliance and Inventory**
 
@@ -76,11 +86,11 @@ jobs:
           - 3.0–3.2 · Party terms and limits, invoices and returns, ageing and local reminders.
           - 3.3–3.5 · Import statements into Books, reconcile transfers, handle cheques and review gateway and marketplace payouts with a CSV template.
           - 3.6 · Simulated payments and feed with consent and separate approval. No live bank connection, fund transfers or statutory invoice generation.
-          - Use the version menu in 3.6, 3.9, 4.6 or 4.9 to update or install 5.6 manually. Desktop builds check GitHub for updates, verify downloads and ask before restarting. Disable automatic downloads in the version menu. Source installations update manually.
+          - Use the version menu in 3.6, 3.9, 4.6, 4.9 or 5.6 to update or install 5.6.1 manually. Desktop builds check GitHub for updates, verify downloads and ask before restarting. Disable automatic downloads in the version menu. Source installations update manually.
           - 2.7 · Review aged balances under Outstanding. Match payments, split receipts across bills and undo individual matches.
           - 2.8 · Add Owners, Bookkeepers and Viewers. Review audit events and lock or reopen periods. Roles apply inside Books only.
           - 2.9 · Create verified encrypted backups and restore to a new file. Close completed April–March years with a mandatory pre-close backup and permanent year lock.
-          - [Books guide and limitations](https://github.com/Hootsworth/Bankbridge/blob/v5.6.0/BOOKS.md). Books remains separate from Tally Connect.
+          - [Books guide and limitations](https://github.com/Hootsworth/Bankbridge/blob/v5.6.1/BOOKS.md). Books remains separate from Tally Connect.
           - CSV imports include format guides, blank templates and downloadable issue reports.
           - Tally Connect includes sales and purchase registers, credit and debit notes, item lines and approval for new parties.
           - Compare exported B2B invoice data with GSTR-1 and GSTR-2B files locally. No filing or automatic tax adjustments.

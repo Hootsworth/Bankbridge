@@ -230,6 +230,40 @@ class Accounting:
                 return messagebox.showerror(
                     op, "Exclude posted or pending records.", parent=d
                 )
+            if op == "Local Books":
+                import accounting_bridge as bridge
+
+                path = filedialog.askopenfilename(
+                    parent=d,
+                    title="Choose a local Lakeside company file",
+                    filetypes=[("Lakeside books", "*.lakeside *.sqlite"), ("All files", "*")],
+                )
+                if not path:
+                    return
+                try:
+                    dest = bridge.Destination.local(path)
+                    norm_plans = bridge.normalize_register_plans(selected)
+                    preview_text = bridge.preview(norm_plans, dest)
+                except Exception as ex:
+                    return messagebox.showerror("Local Books", str(ex), parent=d)
+                prev_win = report(d, "Unified preview · Local Books", preview_text)
+
+                def commit_local():
+                    prev_win.destroy()
+                    try:
+                        res = bridge.post(norm_plans, dest)
+                    except Exception as ex:
+                        return messagebox.showerror("Local Books", str(ex), parent=d)
+                    messagebox.showinfo(
+                        "Local Books",
+                        f"Posted {res['posted']} voucher(s) to {res['company']}.",
+                        parent=d,
+                    )
+
+                button(prev_win, "Post to Local Books", commit_local, True).pack(
+                    before=prev_win.winfo_children()[0], side="bottom", pady=8
+                )
+                return
             if op == "XML":
                 if not messagebox.askyesno(
                     op,
@@ -311,7 +345,7 @@ class Accounting:
         button(
             foot, "Select all", lambda: tree.selection_set(tree.get_children())
         ).pack(side="left")
-        for op in ("Parties", "Check", "Resolve", "XML", "Post"):
+        for op in ("Parties", "Check", "Resolve", "XML", "Local Books", "Post"):
             button(foot, op, lambda x=op: action(x), op == "Post").pack(
                 side="left", padx=3
             )

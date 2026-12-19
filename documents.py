@@ -157,9 +157,14 @@ def pdf(db, company, kind, ref, dt, party, item, q, rate, layout=None):
         doc.ln(7)
         text(title("Party", "पक्ष"), 10, rgb)
         text(party, 14)
-        info = db.execute(
-            "SELECT billing,contact FROM profiles WHERE code=?", (b.key(party),)
-        ).fetchone()
+        info = None
+        try:
+            party_code = b.resolve_account(db, party, allow_archived=True)
+            info = db.execute(
+                "SELECT billing,contact FROM profiles WHERE code=?", (party_code,)
+            ).fetchone()
+        except ValueError:
+            pass
         if info:
             for field in info:
                 if field:
@@ -346,7 +351,8 @@ def fulfil(path, source, action, ref, dt, qty, ledger=""):
             original = db.execute(
                 "SELECT lines FROM journal WHERE seq=?", (seq,)
             ).fetchone()[0]
-            ledger = next(k for k, v in json.loads(original) if k != b.key(party))
+            party_code = b.resolve_account(db, party, allow_archived=True)
+            ledger = next(k for k, v in json.loads(original) if k != party_code)
         elif kind in ORDERS and action in ("Deliver", "Invoice"):
             chronology(db, code, dt)
             shipped, billed, _ = progress(db, code)

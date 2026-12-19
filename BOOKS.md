@@ -1,6 +1,17 @@
-# Lakeside Books 5.6
+# Lakeside Books 5.6.1
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
+
+5.6.1 introduces schema v3 with additive tables and reversible `v3 → v2` rollback (`Company → Schema & migrations`).
+
+## Phase 1 · Core accounting and data integrity (5.6.1)
+
+- **Permanent ledger IDs, safe renaming, aliases & archival** (`Manage → Manage ledgers`): every account receives an immutable `LDG-...` ID decoupled from its display name. Renaming updates display metadata without altering historical `journal` or `journal_lines` rows. Old names can be kept as aliases or reused by new ledgers. Archiving blocks new postings while preserving historical statements. Opening suspense review highlights non-zero clearing balances and blocks ₹0.01 imbalances.
+- **Custom voucher types, numbering series & lifecycle** (`Manage → Voucher types & series`, `Manage → Drafts & scheduled`): Owners can add custom voucher types inheriting built-in accounting rules and configure automatic numbering series (`AUTO`) safe under concurrent saves. Vouchers can be saved as Draft, Optional, Postdated, or Auto-reversing, posted when due, and duplicated from any voucher detail dialog.
+- **Comparative statements & full drill-down** (`Manage → Comparative report`): compare Trial balance, Profit & loss, and Balance sheet across any two periods including prior losses, year boundaries, and zero-activity periods. Double-click any ledger, `Cumulative earnings`, `Total`, or voucher reference to inspect lines, permanent IDs, linked documents, bank clearances, payment matches, and audit events.
+- **Tamper-evident audit chain, signed exports & approvals** (`Company → Audit chain & exports`, `Company → Approvals`): every audit event is SHA-256 hash-chained, verifiable live, and exportable as an Ed25519 digitally signed JSON bundle. Sensitive actions (period unlock, voucher reversal, post voucher, rename ledger) support maker-checker approvals requiring an independent Owner. Reconstruct prior financial statements before any correction sequence or voucher.
+- **Recovery codes & reversible upgrades** (`Company → Back up with recovery codes`, `Company → Access recovery codes`, `Company → Schema & migrations`): encrypted `.lsbak` archives support recovery codes alongside the backup password, Owners can generate single-use offline access recovery codes, and `v3 → v2` rollback verifies integrity cleanly.
+- **Unified Books / Tally preview** (`Manage → Import register (unified)`, Tally Connect `Local Books` action): share normalized signed movements and source IDs (`BB-...` / `LS-...`) across Local Books and Tally with an explicit single destination and zero cross-destination fallback.
 
 ## First entries
 

@@ -30,8 +30,14 @@ def available(db):
 
 def group(db, name, allowed):
     groups = {n: (p, k) for n, p, k in db.execute("SELECT * FROM account_groups")}
+    try:
+        code = b.resolve_account(db, name, allow_archived=True)
+    except ValueError as err:
+        raise ValueError(
+            f"Choose a ledger under {' or '.join(allowed)} for {name or 'this field'}."
+        ) from err
     row = db.execute(
-        "SELECT group_name FROM membership WHERE code=?", (b.key(name),)
+        "SELECT group_name FROM membership WHERE code=?", (code,)
     ).fetchone()
     if not row or lb.root(row[0], groups) not in allowed:
         raise ValueError(
@@ -62,10 +68,11 @@ def profile(path, party, contact, billing, shipping, days, limit, rate):
         apr = amount(rate, "Annual interest %", True)
         if apr > 10000:
             raise ValueError("Annual interest must be between 0 and 100%.")
+        party_code = b.resolve_account(db, party, allow_archived=True)
         db.execute(
             "INSERT OR REPLACE INTO profiles VALUES(?,?,?,?,?,?,?)",
             (
-                b.key(party),
+                party_code,
                 *[
                     b.label(x) if x.strip() else ""
                     for x in (contact, billing, shipping)
@@ -111,11 +118,14 @@ def terms(db, seq, lines, reversal):
 
 def ageing(path, end, party=""):
     with b.transaction(path) as db:
+        party_code = (
+            b.resolve_account(db, party, allow_archived=True) if party else ""
+        )
         rows = []
         for (code, seq), (name, kind, ref, day, side, n) in c.outstanding(
             db, end
         ).items():
-            if party and code != b.key(party):
+            if party_code and code != party_code:
                 continue
             days, apr = db.execute(
                 "SELECT days,rate FROM terms WHERE code=? AND seq=?", (code, seq)
@@ -145,7 +155,7 @@ def post(db, ref, dt, memo, kind, lines, *, inventory=False):
         )
     totals = defaultdict(int)
     for name, n in lines:
-        totals[b.key(name)] += n
+        totals[b.resolve_account(db, name, allow_archived=False)] += n
     seq = b._record(
         db, ref, dt, memo, [(k, n) for k, n in totals.items() if n], inventory=inventory
     )
@@ -196,17 +206,18 @@ def invoice(path, kind, ref, dt, party, ledger, gross, discount, fee, rounding, 
 
 def bank_rows(db, bank, end):
     group(db, bank, ("Bank accounts",))
+    bank_code = b.resolve_account(db, bank, allow_archived=True)
     cleared = dict(
         db.execute(
             "SELECT seq,day FROM cleared WHERE bank=? AND day<=?",
-            (b.key(bank), b.iso(end)),
+            (bank_code, b.iso(end)),
         )
     )
     for seq, dt, ref, raw, memo in db.execute(
         "SELECT seq,day,ref,lines,memo FROM journal WHERE day<=? ORDER BY day,seq",
         (end,),
     ):
-        n = sum(v for k, v in json.loads(raw) if k == b.key(bank))
+        n = sum(v for k, v in json.loads(raw) if k == bank_code)
         if n:
             yield seq, dt, ref, n, cleared.get(seq, ""), memo
 
@@ -240,7 +251,7 @@ def clear(
         dt = row["date"]
         b.valid_date(db, dt)
         group(db, bank, ("Bank accounts",))
-        code = b.key(bank)
+        code = b.resolve_account(db, bank, allow_archived=True)
         token = identity(row) + (":" + b.key(distinct) if distinct else "")
         previous = db.execute(
             "SELECT ref FROM cleared JOIN journal USING(seq) WHERE bank=? AND identity=?",
@@ -269,7 +280,7 @@ def clear(
                 )
             seq = found[0]
         else:
-            if not counter or code == b.key(counter):
+            if not counter or code == b.resolve_account(db, counter, allow_archived=True):
                 raise ValueError(f"Choose a different counter ledger from {bank}.")
             if candidates and not distinct:
                 raise ValueError(
@@ -279,7 +290,7 @@ def clear(
                 )
             if fee:
                 group(db, fee_ledger, ("Operating expenses", "Other expenses"))
-                if b.key(counter) == b.key(fee_ledger) or (n < 0 and fee >= -n):
+                if b.resolve_account(db, counter, allow_archived=True) == b.resolve_account(db, fee_ledger, allow_archived=True) or (n < 0 and fee >= -n):
                     raise ValueError(
                         "Choose a separate charge ledger and a fee smaller than the payment."
                     )
@@ -312,21 +323,22 @@ def clear(
 
 def unmatch(path, bank, ref):
     with b.transaction(path, True, owner=True) as db:
+        bank_code = b.resolve_account(db, bank, allow_archived=True)
         row = db.execute(
             "SELECT seq,day FROM cleared WHERE bank=? AND seq=(SELECT seq FROM journal WHERE ref=?)",
-            (b.key(bank), b.key(ref)),
+            (bank_code, b.key(ref)),
         ).fetchone()
         if not row:
             raise ValueError(f"No clearance for {ref} in {bank}.")
         b.valid_date(db, row[1])
-        db.execute("DELETE FROM cleared WHERE bank=? AND seq=?", (b.key(bank), row[0]))
+        db.execute("DELETE FROM cleared WHERE bank=? AND seq=?", (bank_code, row[0]))
         c.audit(db, "Remove clearance", f"{bank} · {ref}")
 
 
 def cheque(path, action, number, bank, party, dt, value):
     with b.transaction(path, True) as db:
         group(db, bank, ("Bank accounts",))
-        key = (b.key(number), b.key(bank))
+        key = (b.key(number), b.resolve_account(db, bank, allow_archived=True))
         b.valid_date(db, dt)
         item = db.execute(
             "SELECT party,due,amount,state,seq FROM instruments WHERE number=? AND bank=?",
@@ -458,12 +470,12 @@ def settle(
                 if name in ("Tax withheld", "Platform reserve")
                 else "Other expenses"
             )
-            if not db.execute(
-                "SELECT 1 FROM accounts WHERE code=?", (b.key(name),)
-            ).fetchone():
+            try:
+                b.resolve_account(db, name, allow_archived=True)
+            except ValueError:
                 lb.insert_account(db, name, root)
             group(db, name, (root,))
-            if b.key(name) == b.key(clearing):
+            if b.resolve_account(db, name, allow_archived=True) == b.resolve_account(db, clearing, allow_archived=True):
                 raise ValueError("Use a separate clearing account for the platform.")
             lines.append((name, n))
         seq = post(db, ref, dt, b.label(provider) + " settlement", "Journal", lines)

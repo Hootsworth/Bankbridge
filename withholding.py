@@ -107,7 +107,8 @@ def calculate(db, ref, dt, rule_name, party, pan, invoice, base):
         raise ValueError(
             f"Select an unreversed purchase or sale reference dated on or before {dt}."
         )
-    exposure = sum(n for k, n in json.loads(source[1]) if k == b.key(party)) * (
+    party_code = b.resolve_account(db, party, allow_archived=True)
+    exposure = sum(n for k, n in json.loads(source[1]) if k == party_code) * (
         -1 if r["tax"] == "TDS" else 1
     )
     n = op.money(base, "Taxable amount")
