@@ -296,7 +296,7 @@ def detect(saved=None):
     raise ValueError(why)
 
 
-def create_ledger(company, name, group, port):
+def create_ledger(company, name, group, port, *, gst="", address="", state="", billwise=False):
     if not group.strip() or not name.strip():
         raise ValueError("A name and group are required.")
     root, body, _ = envelope("Import", company, "All Masters")
@@ -308,6 +308,14 @@ def create_ledger(company, name, group, port):
     )
     add(ledger, "NAME", name)
     add(ledger, "PARENT", group)
+    if gst:
+        add(ledger, "PARTYGSTIN", gst)
+    if address:
+        add(add(ledger, "ADDRESS.LIST", TYPE="String"), "ADDRESS", address)
+    if state:
+        add(ledger, "LEDSTATENAME", state)
+    if billwise:
+        add(ledger, "ISBILLWISEON", "Yes")
     send(encode(root), port)
 
 

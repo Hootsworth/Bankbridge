@@ -4,13 +4,17 @@
 
 Lakeside is an offline-first accounting desktop app. Choose Books for independent INR ledgers or Tally Connect for the existing TallyPrime integration. They use separate stores. Opening a company never migrates or synchronises it automatically.
 
-## Lakeside Desktop 6.7.1
+## Lakeside Desktop 6.8.0
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 
 Lakeside is a native desktop application for Indian bank statements, invoice imports, GST comparison and recurring TallyPrime vouchers. It uses local rules and SQLite, with no browser, web server, AI model or cloud account.
 
 ## Getting started
+
+**New in 6.8.0** — In Books, open **Manage → Import centre** to preview multiple files, save column mappings and monitor an import folder. Approval is the default. Owners can enable direct posting for supported trusted layouts. [Import layouts and schedules](BOOKS.md#import-centre).
+
+In Tally Connect, **Ledgers** reviews missing bank, party, invoice and tax ledgers with suggested groups and similar names. Check the selected company, verify party and GST settings and test in a company copy before posting.
 
 **Fixed in 6.7.1** — Opening a dropdown no longer triggers repeated “popdown” error dialogs. Tally migration quarantines cancelled, optional and invalid vouchers, and resolves repeated references. Scheduled retention skips changed archives and symlinks. If you migrated with 6.7.0, compare your posted vouchers against the original export. Updating does not rewrite existing entries.
 
@@ -50,7 +54,7 @@ Lakeside is a native desktop application for Indian bank statements, invoice imp
 
 **Sales / Purchases** — Choose a company and one voucher type per file. Save the CSV template. Use Date, Invoice, Party, Ledger and Taxable as minimum columns. Enter separate CGST, SGST, IGST and Cess amounts as applicable, plus Total to cross-check. Positive amounts only, including Credit Note and Debit Note. Preserve invoice identifiers as text. For stock invoices include Item, Quantity, Unit and Rate. Discount is the line discount in rupees. Repeat party and invoice details with distinct Line values and line-level totals for multiple items. Use existing stock items with matching units. Avoid merged headings, formulas, summary rows, non-register tabs and custom voucher types.
 
-Double-click a voucher to review. Select rows and choose Parties to approve missing basic ledgers. Complete registration, bill and tax settings in Tally. Check reads local history, current masters and voucher references for one April–March period. Post checks again, then sends one voucher at a time. Tally controls voucher numbering. The source number is stored as Reference. Reopen the same register and select Resolve after checking uncertain writes. XML bypasses live checks. Confirm balances and statutory reports in a test company. Custom groups, GST classification, place of supply, batches, godowns, reverse charge, e-invoicing, rounding and custom numbering need separate verification. The importer uses supplied taxes and does not determine tax liability.
+Double-click a voucher to review. Select rows and choose Ledgers to review missing masters. Double-click to change groups or map similar names. Optional Address, State and GSTIN columns and the bill-wise option accompany new parties. Confirm registration, bill and tax settings in Tally after creation. Check and Post can also prompt for missing ledgers. Tally master creation is separate from voucher posting. If interrupted, refresh to see which masters were saved. Verify the selected group for each ledger, especially tax and bank ledgers. Stock items and units must already exist. Check reads local history, current masters and voucher references for one April–March period. Post checks again, then sends one voucher at a time. Tally controls voucher numbering. The source number is stored as Reference. Reopen the same register and select Resolve after checking uncertain writes. XML bypasses live checks. Confirm balances and statutory reports in a test company. Custom groups, GST classification, place of supply, batches, godowns, reverse charge, e-invoicing, rounding and custom numbering need separate verification. The importer uses supplied taxes and does not determine tax liability.
 
 **GST comparison** — Choose Sales / GSTR-1 or Purchases / GSTR-2B. Select a book export and the matching return. Use a flat invoice-level sheet with Date, Invoice, GSTIN, Taxable and tax amounts, or supported JSON b2b or data.docdata.b2b invoices. Standard PAN-based GSTIN checks are local. Compare the same period. Repeated invoice keys require review. Only B2B invoices are covered. No filing, portal access or ITC eligibility determination.
 

@@ -594,6 +594,15 @@ class Desktop(ReviewTools, Accounting):
         def failed(err):
             self.books = None
             self.extra = []
+            if isinstance(err, e.MissingBank) and self.path != SAMPLE and self.dest() == (c, b):
+                if messagebox.askyesno("Missing bank ledger",
+                        f"Create {b} under Bank Accounts in {c}? Verify the bank name first. "
+                        "Lakeside will check vouchers again without posting.", default="no"):
+                    return self.worker(
+                        lambda: e.create_approved(self.j, c, b, port, {b: "Bank Accounts"}, self.cancel),
+                        lambda _: self.sync() if self.dest() == (c, b) and not self.cancel.is_set() else None,
+                        "Creating bank ledger…")
+                return
             if isinstance(err, tally.VoucherReadError):
                 self.pause.set(True)
                 if hasattr(err, "ledgers"):
@@ -906,16 +915,17 @@ class Desktop(ReviewTools, Accounting):
             ).pack(fill="x", pady=10)
             foot = frame(p)
             foot.pack(side="bottom", fill="x", pady=(12, 0))
-            t = table(p, [("Ledger", 320), ("Proposed group", 235)])
+            from tally_masters import similar
+            t = table(p, [("Ledger", 250), ("Proposed group", 200), ("Possible match", 235)])
             for n, g in missing.items():
-                t.insert("", "end", values=(n, g))
+                t.insert("", "end", values=(n, g, similar(n, self.ledgers)))
             t.selection_set(t.get_children())
 
             def change(_):
                 k = t.focus()
                 if not k:
                     return
-                name, group = t.item(k, "values")
+                name, group, match = t.item(k, "values")
                 sub = dialog(d, "Review ledger", 520, 360)
                 q = panel(sub)
                 label(q, name, 17, bold=True).pack(fill="x")
@@ -926,7 +936,9 @@ class Desktop(ReviewTools, Accounting):
                 label(q, "Or map these rows to an existing ledger", 13, MUTED).pack(
                     fill="x", pady=(16, 4)
                 )
-                use = box(q, sorted(n for n in self.ledgers if n != b), readonly=True)
+                use = box(q, [""] + sorted(n for n in self.ledgers if n != b), readonly=True)
+                if match != b:
+                    use.set(match)
                 use.pack(fill="x")
 
                 def accept():
@@ -937,7 +949,7 @@ class Desktop(ReviewTools, Accounting):
                         t.delete(k)
                         self.rebuild()
                     else:
-                        t.item(k, values=(name, g.get()))
+                        t.item(k, values=(name, g.get(), match))
                     sub.destroy()
                     d.grab_set()
 
@@ -946,7 +958,7 @@ class Desktop(ReviewTools, Accounting):
             t.bind("<Double-1>", change)
 
             def approve():
-                chosen = dict(t.item(k, "values") for k in t.selection())
+                chosen = dict(t.item(k, "values")[:2] for k in t.selection())
                 if not chosen:
                     return
                 if not messagebox.askyesno(
@@ -1528,7 +1540,17 @@ def main():
             gui.switch("Books")
             gui.local.show(localfile, period=("2026-04-01", "2027-03-31"))
             import controls
+            import import_ui
+            from types import SimpleNamespace
 
+            centre = import_ui.Centre(gui.local)
+            testfile = Path(home) / "sample expenses.csv"
+            testfile.write_text("Date,Reference,Expense,PaidFrom,Amount\n2026-04-01,Ex1,Rent,Bank,100")
+            assert centre.drop(SimpleNamespace(data=root.tk.call("list", str(testfile)))) == "copy"
+            assert len(centre.tree.get_children()) == 1
+            centre.schedule().destroy()
+            centre.history().destroy()
+            centre.d.destroy()
             archive = Path(home) / "demo.lsbak"
             controls.backup(localfile, archive, "smoke backup test")
             controls.restore(

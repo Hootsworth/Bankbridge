@@ -297,55 +297,32 @@ class Accounting:
                 messagebox.showerror(op, str(ex))
                 self.review_plans(plans)
 
-            if op == "Parties":
+            import tally_masters
 
-                def find():
-                    if c not in tally.collection("Company", port=port):
-                        raise ValueError("Open company first.")
-                    existing = tally.collection("Ledger", c, port)
-                    return {
-                        r["party"]: (
-                            "Sundry Debtors"
-                            if r["kind"] in ("Sales", "Credit Note")
-                            else "Sundry Creditors"
-                        )
-                        for r in selected
-                        if r["party"] and r["party"] not in existing
-                    }
+            def ready(result):
+                def resume():
+                    def checked(_):
+                        if op != "Post":
+                            return finish(f"{len(selected)} vouchers checked. No vouchers sent.")
+                        if result[0] and not messagebox.askyesno(
+                            "Post after ledger review",
+                            f"Confirm mappings and GST settings in {c}. Post {len(selected)} vouchers now?",
+                            default="no",
+                        ):
+                            return self.review_plans(plans)
+                        self.worker(lambda: reg.post(self.j, selected, port, self.cancel),
+                                    finish, "Posting selected vouchers…", failed)
+                    self.worker(lambda: reg.preflight(self.j, selected, port), checked,
+                                "Checking updated masters and vouchers…", failed)
+                tally_masters.review(self, c, plans, selected, port, result, resume, failed)
 
-                def approve(missing):
-                    if not missing:
-                        return finish("No missing parties.")
-                    if len(missing) > 30:
-                        return finish("Select at most 30 new parties for review.")
-                    if not messagebox.askyesno(
-                        "Create basic ledgers in " + c,
-                        "Complete GST and bill settings in Tally before posting. Create these ledgers?\n"
-                        + "\n".join(f"{n} / {g}" for n, g in missing.items()),
-                    ):
-                        return self.review_plans(plans)
-                    self.worker(
-                        lambda: e.create_approved(
-                            self.j, c, "Registers", port, missing, self.cancel
-                        ),
-                        lambda _: finish("Review party settings in Tally."),
-                        "Creating ledgers…",
-                        failed,
-                    )
-
-                return self.worker(find, approve, "Checking parties…", failed)
-
-            def run():
-                if op == "Check":
-                    return f"{len(reg.preflight(self.j,selected,port))} vouchers checked. No imports sent."
-                return reg.post(self.j, selected, port, self.cancel)
-
-            self.worker(run, finish, "Checking selected vouchers…", failed)
+            self.worker(lambda: tally_masters.inspect(c, selected, port), ready,
+                        "Checking ledgers and groups…", failed)
 
         button(
             foot, "Select all", lambda: tree.selection_set(tree.get_children())
         ).pack(side="left")
-        for op in ("Parties", "Check", "Resolve", "XML", "Local Books", "Post"):
+        for op in ("Ledgers", "Check", "Resolve", "XML", "Local Books", "Post"):
             button(foot, op, lambda x=op: action(x), op == "Post").pack(
                 side="left", padx=3
             )

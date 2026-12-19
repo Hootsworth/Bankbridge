@@ -85,8 +85,21 @@ def create(path, company, start):
         db.execute("INSERT INTO company VALUES(?,?,NULL)", (company, start))
 
 
+class ImportTransaction:
+    """Pass an already-open Books transaction explicitly to domain operations."""
+
+    def __init__(self, path, db):
+        self.path, self.db = path, db
+
+
 @contextmanager
 def transaction(path, write=False, *, owner=False):
+    if isinstance(path, ImportTransaction):
+        if not path.db.in_transaction:
+            raise ValueError("Import transaction ended.")
+        ctl.authorize(path.db, path.path, "owner" if owner else "write" if write else "read")
+        yield path.db
+        return
     uri = Path(path).resolve().as_uri() + ("?mode=rw" if write else "?mode=ro")
     with closing(sqlite3.connect(uri, uri=True, timeout=30.0)) as db, db:
         db.execute("PRAGMA trusted_schema=OFF")

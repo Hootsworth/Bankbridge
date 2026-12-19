@@ -13,7 +13,7 @@ from engine import norm, BANKS, CASH
 
 KINDS = ("Sales", "Purchase", "Credit Note", "Debit Note")
 TAX = ("CGST", "SGST", "IGST", "Cess")
-FIELDS = "Date,Invoice,Party,GSTIN,Ledger,Taxable,CGST,SGST,IGST,Cess,Total,Narration,Item,Quantity,Unit,Rate,Discount,Line".split(
+FIELDS = "Date,Invoice,Party,GSTIN,Ledger,Taxable,CGST,SGST,IGST,Cess,Total,Narration,Item,Quantity,Unit,Rate,Discount,Line,Address,State".split(
     ","
 )
 ALIAS = {key(x): x for x in FIELDS}
@@ -173,6 +173,8 @@ def parse_row(raw, epoch, kind, compare):
         number=number,
         party=get("Party"),
         gst=gst,
+        address=get("Address"),
+        state=get("State"),
         base=base,
         taxes=taxes,
         total=total,
@@ -377,7 +379,7 @@ def invoices(company, rows, tax_names, billwise=False):
                 not r["line"]
                 or "" in prev["lines"]
                 or r["line"] in prev["lines"]
-                or any(prev[x] != r[x] for x in ("date", "gst", "party", "number"))
+                or any(prev.get(x) != r.get(x) for x in ("date", "gst", "party", "number","address","state"))
             ):
                 raise ValueError(
                     f"{r.get('source','Register')} and {prev.get('source','earlier row')} · Duplicate or inconsistent invoice "
@@ -393,6 +395,7 @@ def invoices(company, rows, tax_names, billwise=False):
                 items=[],
                 lines=set(),
                 billwise=billwise,
+                tax_ledgers={tax_names[t]: t for t in TAX if tax_names.get(t)},
             )
         p = plans[rid]
         if bool(p["item"]) != bool(r["item"]):
@@ -559,6 +562,11 @@ def preflight(journal, plans, port):
             raise ValueError("Use a customer or supplier ledger for a register party.")
     items = {x[0] for p in plans for x in p["items"]}
     if items:
+        units = {x[2] for p in plans for x in p["items"] if x[2]}
+        if units:
+            unknown = units - set(tally.collection("Unit", company, port))
+            if unknown:
+                raise ValueError("Missing stock units · " + ", ".join(sorted(unknown)))
         missing = items - set(tally.collection("StockItem", company, port))
         if missing:
             raise ValueError("Missing stock items · " + ", ".join(sorted(missing)))

@@ -48,20 +48,17 @@ jobs:
           cat > notes.md <<'NOTES'
           Portable Lakeside for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Lakeside.exe on Windows, Lakeside.app on macOS, or ./Lakeside on Linux. Python is included.
 
-          **Fixed in 6.7.1**
+          **New in 6.8.0**
 
-          - Fixed repeated “popdown” errors while a dropdown is open. Background checks now wait until the list closes.
-          - Tally migration separates cancelled and optional vouchers from posted balances. Invalid dates, missing ledger details and malformed line amounts go to review without blocking valid vouchers.
-          - Repeated voucher numbers receive unique references even when their GUID prefixes match.
-          - Backup retention checks the recorded SHA-256 before pruning and skips symlinks and replaced files.
-          - Packaged upgrade tests now include 6.7.0.
+          - Books → Manage → Import centre brings related files into one preview and approval. Reuse column layouts, review bank matches and track pending, failed and processed files.
+          - Watch local folders on a schedule. Review is the default. Owners may opt into posting validated files from dedicated trusted folders for supported layouts. Watches run while the company is open in Books.
+          - Tally Connect reviews missing ledgers, suggests groups and similar names, sends approved masters and checks the refreshed ledger list before posting. Check GST, bill and stock settings in a test company first.
+          - Fixed the local register screen treating every file as Sales. Packaged upgrade checks include 6.7.1.
 
-          **Before upgrading**
-
-          Close Lakeside and copy your company file. Working files are unencrypted. Keep backup passwords safe. This patch uses schema 9 and leaves existing entries unchanged. If you imported with 6.7.0, compare posted vouchers with the original export, especially cancelled and optional entries.
+          Close Lakeside and copy your company file before upgrading. Working files and import history are unencrypted. Test on copies. Tally integration was tested with simulated responses. No live bank feeds or tax filing.
 
           Packages are unsigned and macOS builds are not notarized. Check SHA256SUMS.txt. Test Tally posting on a copy first.
 
-          [Books guide](https://github.com/Hootsworth/Bankbridge/blob/v6.7.1/BOOKS.md) · [Previous releases](https://github.com/Hootsworth/Bankbridge/releases)
+          [Books guide](https://github.com/Hootsworth/Bankbridge/blob/v6.8.0/BOOKS.md#import-centre) · [Previous releases](https://github.com/Hootsworth/Bankbridge/releases)
           NOTES
           gh release create "$TAG" release/* --target "$COMMIT" --title "Lakeside $TAG" --notes-file notes.md

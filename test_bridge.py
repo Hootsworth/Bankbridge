@@ -164,7 +164,10 @@ class Tests(unittest.TestCase):
             return {
                 "Company": {company: ""},
                 "Group": {"Sundry Creditors": ""},
-                "Ledger": ledgers,
+                "Ledger": {**ledgers, **{
+                    msg.findtext(".//LEDGER/NAME"): msg.findtext(".//LEDGER/PARENT")
+                    for msg in self.sent
+                }},
             }[k]
 
         with patch("tally.collection", side_effect=collection):

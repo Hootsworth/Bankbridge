@@ -9,6 +9,7 @@ from document_ui import Documents
 from operations_ui import Operations
 import controls as ctl
 import governance
+import import_ui
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -64,6 +65,7 @@ class BooksView(Operations, Documents, Trade, BookTools, tk.Frame):
         super().__init__(root, bg=BG)
         self.root = root
         self.home()
+        import_ui.monitor(self)
 
     def clear(self):
         for w in self.winfo_children():
@@ -319,6 +321,7 @@ class BooksView(Operations, Documents, Trade, BookTools, tk.Frame):
                 ("Add ledger", self.add_account),
                 ("Add subgroup", lambda: self.add_account(True)),
                 ("Opening balances", lambda: self.voucher("Opening")),
+                ("Import centre…", lambda: import_ui.Centre(self)),
                 ("Import vouchers…", self.import_csv),
                 ("Import register (unified)…", self.import_register_local),
                 ("Match payments", self.match),
@@ -384,6 +387,9 @@ class BooksView(Operations, Documents, Trade, BookTools, tk.Frame):
         self.ledger.bind("<<ComboboxSelected>>", lambda _: self.refresh())
         for w in (self.begin, self.end):
             w.bind("<Return>", lambda _: self.refresh())
+        if self.role != "Viewer":
+            self.import_status = button(bar, "Import centre", lambda: checked(self.root, lambda: import_ui.Centre(self)))
+            self.import_status.pack(side="right", anchor="s")
         self.caption = label(self, "", 14, TEAL, True)
         self.caption.pack(fill="x", pady=(20, 10))
         self.area = frame(self)
@@ -1097,7 +1103,14 @@ class BooksView(Operations, Documents, Trade, BookTools, tk.Frame):
 
         def load(path):
             try:
-                raw_rows = reg.read(path, "Sales")
+                kind = simpledialog.askstring("Register type", "Enter Sales, Purchase, Credit Note or Debit Note",
+                                              parent=self.root)
+                if kind is None:
+                    return
+                kind = kind.strip().title()
+                if kind not in reg.KINDS:
+                    raise ValueError("Choose a supported register type.")
+                raw_rows = reg.read(path, kind)
                 plans = reg.invoices(self.company, raw_rows, {t: t for t in reg.TAX})
                 norm_plans = bridge.normalize_register_plans(plans)
                 dest = bridge.Destination.local(self.path, self.company)

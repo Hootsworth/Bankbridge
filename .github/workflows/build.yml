@@ -100,6 +100,13 @@ jobs:
           persist-credentials: false
           sparse-checkout: updates.py
           sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v6
+        with:
+          ref: d80e49badca5c62996e76bc0c35833e31a8b37f2
+          path: from671
+          persist-credentials: false
+          sparse-checkout: updates.py
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -110,7 +117,15 @@ jobs:
         shell: bash
         run: |
           set -eu
-          args=(--windowed --name Lakeside --add-data "static/sample.xlsx:static" --add-data "build/Lakeside.png:static" --add-data "static/NotoSansDevanagari.ttf:static" --add-data "static/OFL.txt:static" --collect-all fontTools.ttLib.tables --collect-data fpdf --collect-data barcode)
+          case "${{ matrix.platform }}" in
+            Windows-x64) dnd=win-x64 ;;
+            macOS-arm64) dnd=osx-arm64 ;;
+            macOS-x64) dnd=osx-x64 ;;
+            Linux-arm64) dnd=linux-arm64 ;;
+            Linux-x64) dnd=linux-x64 ;;
+          esac
+          dnd_dir=$(python -c "import tkinterdnd2, pathlib; print(pathlib.Path(tkinterdnd2.__file__).parent.as_posix())")
+          args=(--add-data "$dnd_dir/tkdnd/$dnd:tkinterdnd2/tkdnd/$dnd" --windowed --name Lakeside --add-data "static/sample.xlsx:static" --add-data "build/Lakeside.png:static" --add-data "static/NotoSansDevanagari.ttf:static" --add-data "static/OFL.txt:static" --collect-all fontTools.ttLib.tables --collect-data fpdf --collect-data barcode)
           if [[ "$RUNNER_OS" = Windows ]]; then
             python -m PyInstaller "${args[@]}" --onefile --icon build/Lakeside.ico app.py
             python smoke.py dist/Lakeside.exe

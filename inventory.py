@@ -731,9 +731,10 @@ def move(
     reason="",
     preview=False,
     confirmed=None,
+    opening=False,
 ):
     require(action in KINDS, "Choose a stock movement.")
-    with op.edit(path, dt, action in ("Count", "Overhead", "Write off", "Cancel order")) as db:
+    with op.edit(path, dt, opening or action in ("Count", "Overhead", "Write off", "Cancel order")) as db:
         before = Stock(db)
         if not before.rows:
             for ledger in (STOCK, WIP):
@@ -784,7 +785,15 @@ def move(
                 "Specify the destination warehouse, bin and status.",
             )
             target = loc(*target)
-        if action in ("Receive", "Sell", "Reserve"):
+        if opening:
+            require(action == "Receive" and dt == db.execute("SELECT start FROM company").fetchone()[0],
+                    "Opening stock must be dated on the first day of the books.")
+            require(not any(r["sku"] == k and r["batch"] == batch and
+                            tuple(r["location"]) == tuple(location) for r in before.rows),
+                    "This lot already has stock movements at this location.")
+            co.group(db, party, ("Capital", "Reserves"))
+            party = b.resolve_account(db, party)
+        elif action in ("Receive", "Sell", "Reserve"):
             co.group(
                 db, party, ("Suppliers",) if action == "Receive" else ("Customers",)
             )
@@ -888,7 +897,7 @@ def move(
                 journal,
                 day,
                 (
-                    "Purchase"
+                    ("Opening" if opening else "Purchase")
                     if key == new["ref"] and action == "Receive"
                     else (
                         "Sales" if key == new["ref"] and action == "Sell" else "Journal"

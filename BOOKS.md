@@ -1,8 +1,36 @@
-# Lakeside Books 6.6.0
+# Lakeside Books 6.8.0
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
 
 6.6.0 introduces schema v8 with additive CA workspace, multi-user server, branch sync, Developer API, extensions/custom forms/reports, and UX tables with reversible `v8 → v7 → v6 → v5 → v4 → v3 → v2` rollback (`Company → Schema & migrations`).
+
+## Import centre
+
+Open **Books → Manage → Import centre**. Start with a company copy. Imports write only to the selected local company. The working database, watched files and local template/history store are unencrypted.
+
+1. Choose a layout and **Blank CSV** for its headings. Fill it with values, keeping references, account numbers and leading zeroes as text. Dates use YYYY-MM-DD or day-first dates. Use INR amounts without currency symbols in journal and master files.
+2. Select **Add files** or drop files onto the table where native drag and drop is available. Use CSV, TSV, XLS, XLSX or HTML tables. Limit each file to 16 MB, 50,000 rows and 512 columns. A batch accepts 100 files or 64 MB, whichever comes first. Keep each voucher together. All visible worksheets should use the chosen layout.
+3. Auto detects standard headings. For a custom export, select its type and use **Map columns**. Double-click a field to enter its source heading. Use **Save / schedule** to retain the layout. To change files already in the table, select them and choose **Apply layout**. Check the bank and counter again after changing a layout.
+4. Double-click a file to inspect rows. Preview runs the posting checks inside a transaction that is rolled back. Check file types, accounts and totals. A batch processes ledgers, items and employees before dependent files and statements last. **Approve batch** rechecks the input and commits together. Any error rolls back the entire batch. Re-preview if files or the company changed. Existing identical files are skipped. Corrections need a changed file and valid references. Import receipts stay in the company database.
+5. **Inbox & history** shows pending, failed and processed files. Double-click for details. Select files to add them to a batch. If a source changed, remove the old selection and add the corrected file. Original files are never moved or deleted.
+
+### Layouts and limits
+
+- **Bank** — Choose one destination bank per statement or saved layout. An optional account ending must be identifiable in the statement. Include a Ledger column, set a default counter for a uniform file or assign different counters to selected rows. Exact voucher reference and amount matches clear eligible entries. Same-amount conflicts require review. Use Trade & banking for separate identical movements or charges. Overlapping movements already cleared are skipped. Review the net and the destination before approving.
+- **Register** — Include Type on every row or pick Sales, Purchase, Debit Note or Credit Note explicitly. Use Date, Invoice, Party, Ledger and Taxable. Enter positive amounts and use a unique Line per item. Create the referenced ledgers first, including CGST, SGST, IGST or Cess when used. Imports post accounting entries only. Use Integrated orders & invoices for linked stock movements and tax events.
+- **Ledgers, Customers and Suppliers** — Use existing group names. RenameTo retains an alias and Alias adds another name. Existing matching parties can receive updated contact, billing, shipping, credit days, limit and interest details. Supply Address with GSTIN or StateCode. Give separate opening balances or bills for party balances.
+- **Opening balances, Trial balance and Outstanding bills** — Use asset, liability and equity ledgers at the company start date. Group Dr/Cr rows by balanced reference or supply separate Debit and Credit columns in Trial balance. Bills use a party, a capital or reserves offset, a reference, Dr/Cr and Amount. Exclude balances already represented by imported bills or stock.
+- **Items, Prices and Opening stock** — Create items first. Defaults are FIFO and Batch. Price tiers use Listing and Minimum. Opening stock uses one unique reference per lot, Warehouse, Bin, the full lot Value and a Capital or Reserves ledger as the offset. It creates the stock location and a linked opening entry. Never count it again in the trial balance.
+- **Employees, Attendance and Salaries** — Payroll permissions apply. Employee is the code. Check PF, ESI and PT applicability (Yes by default), tax regime, pay components and hours. Attendance updates an employee/day and supports overtime. Review leave balances separately. Salaries use effective dates.
+- **Vouchers, Expenses and Fixed assets** — Provide stable references, never AUTO. Use Expenses for bank or cash purchases against operating or other expenses. Use Vouchers for employee reimbursements involving a payable. Fixed assets record paid acquisitions using Cost, Salvage and LifeMonths. They are not a historical depreciation migration.
+- **Settlements** — Convert Razorpay, Stripe, Amazon, Flipkart or other exports into one INR row per payout. Map the platform, reference, date, bank, clearing, gross, deductions and net. Use positive fees, refunds, withholding, chargebacks and reserves. Convert minor units and combine payment-level exports before importing. No direct provider login or feed.
+- **GST** — Use the GST worksheet layout below for one complete GSTIN, period and source per file, including GSTR-1 or GSTR-2B. Review replacements carefully. No portal filing.
+
+### Scheduled folders
+
+Owners can choose a dedicated folder in **Save / schedule**. Set the first local date and time, then select every minute, daily, weekly, monthly or an interval in days. Only the open, visible Books company scans under the configuring Owner. A missed run catches up once on reopening. Files must settle for 30 seconds. Use one folder per company, bank and layout. Keep unrelated files out of it. Scanning does not recurse into subfolders or follow file symlinks.
+
+Review is the default. Optional automatic posting accepts fixed invoice types without item lines, expenses, settlements and standard Payment, Receipt, Contra or Journal vouchers. Enabling this grants anyone able to add files to that folder the ability to cause postings. Use a trusted local folder only. Each automatic file validates and commits separately. **Scan folders** runs enabled schedules immediately, including automatic posting. Delete a saved template to stop its watch. Folder settings, templates and inbox metadata are specific to this device, user and company file. Reconfigure after moving or restoring a company.
 
 ## Phase 6 · Developer API, plugins, customisation & UX (6.6.0)
 

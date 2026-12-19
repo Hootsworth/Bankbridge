@@ -47,85 +47,89 @@ def parse(path):
         raise ValueError(
             "Limit each GST file to 16 MB. Use one complete period and source."
         )
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        return parse_stream(file)
+
+
+def parse_stream(file):
     scope = None
     rows = {}
     errors = []
-    with path.open(encoding="utf-8-sig", newline="") as file:
-        reader = csv.reader(file, strict=True)
-        try:
-            if next(reader, None) != HEADER.split(","):
-                raise ValueError("Line 1 · use these exact headings: " + HEADER)
-            for fields in reader:
-                if not any(s.strip() for s in fields):
-                    continue
-                if reader.line_num > 50001:
-                    raise ValueError("Limit the file to 50,000 lines.")
-                try:
-                    if len(fields) != 11:
-                        raise ValueError(
-                            f"Expected 11 fields, found {len(fields)}. Quote references containing commas."
-                        )
-                    reg, period, source, dt, ref, party, *vals = [
-                        s.strip() for s in fields
-                    ]
-                    if not ref:
-                        raise ValueError(
-                            "Reference is required. Use the invoice or note number."
-                        )
-                    if not reg:
-                        raise ValueError("GSTIN is required.")
-                    reg = registers.gstin(reg)
-                    if source not in SOURCE:
-                        raise ValueError("Source must be " + ", ".join(SOURCE) + ".")
-                    month(period)
-                    if scope and scope != (reg, period, source):
-                        raise ValueError(
-                            "Use a separate file for each registration, period and source."
-                        )
-                    scope = reg, period, source
-                    try:
-                        dt = day(dt)
-                    except ValueError:
-                        raise ValueError(f"Date {dt!r} is invalid. Use DD/MM/YYYY.")
-                    if not dt:
-                        raise ValueError("Date is required. Use DD/MM/YYYY.")
-                    if dt[:7] > period:
-                        raise ValueError("Document date is after the selected period.")
-                    party = registers.gstin(party)
-                    inward = source in SOURCE[3:]
-                    if inward and not party:
-                        raise ValueError("PartyGSTIN must identify the supplier.")
-                    ident = b.key(ref)
-                    if source == "GSTR-3B" and (ident != "total" or party):
-                        raise ValueError(
-                            "Use one outward summary line with Reference TOTAL and PartyGSTIN blank."
-                        )
-                    key = json.dumps([party if inward else "", ident])
-                    if key in rows:
-                        raise ValueError(
-                            f"Duplicate reference {ref} for this supplier. Combine item lines before importing."
-                        )
-                    parts = []
-                    for name, text in zip(COMPONENTS, vals):
-                        try:
-                            parts.append(money(text))
-                        except ValueError as err:
-                            raise ValueError(f"{name} · {err}")
-                    if source != "GSTR-3B" and parts[3] and (parts[1] or parts[2]):
-                        raise ValueError(
-                            "IGST and local GST both appear on one document. Check the components."
-                        )
-                    rows[key] = dict(party=party, ref=ident, day=dt, parts=parts)
-                except ValueError as err:
-                    errors.append(
-                        f"Line {reader.line_num} · {fields[4][:42] if len(fields)>4 else ''} · {err}"
+    reader = csv.reader(file, strict=True)
+    try:
+        if next(reader, None) != HEADER.split(","):
+            raise ValueError("Line 1 · use these exact headings: " + HEADER)
+        for fields in reader:
+            if not any(s.strip() for s in fields):
+                continue
+            if reader.line_num > 50001:
+                raise ValueError("Limit the file to 50,000 lines.")
+            try:
+                if len(fields) != 11:
+                    raise ValueError(
+                        f"Expected 11 fields, found {len(fields)}. Quote references containing commas."
                     )
-                    if len(errors) == 100:
-                        break
-        except (csv.Error, UnicodeError) as err:
-            raise ValueError(
-                f"CSV near line {reader.line_num} · check UTF-8 and quotation marks. {err}"
-            )
+                reg, period, source, dt, ref, party, *vals = [
+                    s.strip() for s in fields
+                ]
+                if not ref:
+                    raise ValueError(
+                        "Reference is required. Use the invoice or note number."
+                    )
+                if not reg:
+                    raise ValueError("GSTIN is required.")
+                reg = registers.gstin(reg)
+                if source not in SOURCE:
+                    raise ValueError("Source must be " + ", ".join(SOURCE) + ".")
+                month(period)
+                if scope and scope != (reg, period, source):
+                    raise ValueError(
+                        "Use a separate file for each registration, period and source."
+                    )
+                scope = reg, period, source
+                try:
+                    dt = day(dt)
+                except ValueError:
+                    raise ValueError(f"Date {dt!r} is invalid. Use DD/MM/YYYY.")
+                if not dt:
+                    raise ValueError("Date is required. Use DD/MM/YYYY.")
+                if dt[:7] > period:
+                    raise ValueError("Document date is after the selected period.")
+                party = registers.gstin(party)
+                inward = source in SOURCE[3:]
+                if inward and not party:
+                    raise ValueError("PartyGSTIN must identify the supplier.")
+                ident = b.key(ref)
+                if source == "GSTR-3B" and (ident != "total" or party):
+                    raise ValueError(
+                        "Use one outward summary line with Reference TOTAL and PartyGSTIN blank."
+                    )
+                key = json.dumps([party if inward else "", ident])
+                if key in rows:
+                    raise ValueError(
+                        f"Duplicate reference {ref} for this supplier. Combine item lines before importing."
+                    )
+                parts = []
+                for name, text in zip(COMPONENTS, vals):
+                    try:
+                        parts.append(money(text))
+                    except ValueError as err:
+                        raise ValueError(f"{name} · {err}")
+                if source != "GSTR-3B" and parts[3] and (parts[1] or parts[2]):
+                    raise ValueError(
+                        "IGST and local GST both appear on one document. Check the components."
+                    )
+                rows[key] = dict(party=party, ref=ident, day=dt, parts=parts)
+            except ValueError as err:
+                errors.append(
+                    f"Line {reader.line_num} · {fields[4][:42] if len(fields)>4 else ''} · {err}"
+                )
+                if len(errors) == 100:
+                    break
+    except (csv.Error, UnicodeError) as err:
+        raise ValueError(
+            f"CSV near line {reader.line_num} · check UTF-8 and quotation marks. {err}"
+        )
     if errors:
         raise ValueError("\n".join(errors))
     if not rows:

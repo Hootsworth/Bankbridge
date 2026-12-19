@@ -368,10 +368,16 @@ def review(
     return rows, [v for j, v in enumerate(books or []) if j not in taken]
 
 
+class MissingBank(ValueError):
+    pass
+
+
 def snapshot(company, bank, parsed, port):
     if company not in tally.collection("Company", port=port):
         raise ValueError("Open the selected company in TallyPrime.")
     ledgers = tally.collection("Ledger", company, port)
+    if bank.strip() and norm(bank) not in {norm(n) for n in ledgers}:
+        raise MissingBank(f"Bank ledger {bank} is missing.")
     if norm(ledgers.get(bank, "")) not in BANKS:
         raise ValueError("Choose an existing bank ledger in this company.")
     dates = [r["date"] for r in parsed["rows"]]
@@ -524,16 +530,17 @@ def resolve(journal, company, bank, r, present):
     )
 
 
-def create_approved(journal, company, bank, port, approved, cancel):
+def create_approved(journal, company, bank, port, approved, cancel, details=None):
     batch = uuid.uuid4().hex[:10]
     if company not in tally.collection("Company", port=port):
         raise ValueError("Reopen the selected company.")
     available = tally.collection("Group", company, port)
     existing = tally.collection("Ledger", company, port)
+    existing_keys = {norm(n) for n in existing}
     if any(
         group not in available
         or not name.strip()
-        or norm(name) in {norm(n) for n in existing}
+        or norm(name) in existing_keys
         for name, group in approved.items()
     ):
         raise ValueError(
@@ -546,12 +553,17 @@ def create_approved(journal, company, bank, port, approved, cancel):
             break
         journal.log(batch, company, bank, "Creating ledger", name + " / " + group)
         try:
-            tally.create_ledger(company, name, group, port)
+            tally.create_ledger(company, name, group, port, **(details or {}).get(name, {}))
         except Exception as e:
             journal.log(batch, company, bank, "Check ledger", name + " / " + str(e))
             raise
         journal.log(batch, company, bank, "Created ledger", name + " / " + group)
-    return tally.collection("Ledger", company, port)
+    refreshed = tally.collection("Ledger", company, port)
+    if not cancel.is_set():
+        for name, group in approved.items():
+            if name not in refreshed or norm(refreshed[name]) != norm(group):
+                raise ValueError(f"Verify {name} and its group in Tally. No vouchers sent.")
+    return refreshed
 
 
 def allocation(parts, row, bank, ledgers):
