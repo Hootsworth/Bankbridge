@@ -10,7 +10,8 @@ const views=[
  [['Notebook carton','Quantity','Cost'],['Received','10','₹100'],['Sold','0','₹0'],['In stock','10','₹100']],
  [['Control','Value','Status'],['Ledger ID','LDG-A1B2C3D4E5F6','Immutable'],['Display name','Old Client','Active'],['Journal lines rewritten','0','Protected'],['Audit chain & signature','Ed25519 valid','Verified']],
  [['Integrated invoice','Before','After'],['Stock on hand (kg)','10.000','10.000'],['COGS recognised','₹0','₹0'],['GST Output (18%)','₹0','₹0'],['Customer receivable','₹0','₹0']],
- [['Payroll & tax (₹)','Gross / Liab','Status'],['Basic salary','₹40,000','Draft'],['PF / ESI / PT','₹0','Pending'],['Net pay (bank advice)','₹40,000','Not posted'],['GST RCM (cash only)','₹900','Cash payable']]
+ [['Payroll & tax (₹)','Gross / Liab','Status'],['Basic salary','₹40,000','Draft'],['PF / ESI / PT','₹0','Pending'],['Net pay (bank advice)','₹40,000','Not posted'],['GST RCM (cash only)','₹900','Cash payable']],
+ [['Collaboration & API','State','Guard'],['Branch sync outbox','1 pending','HMAC-SHA256'],['Multi-user server','seq 42','expected_seq 409'],['ReportingDriver','?mode=ro','Read-only'],['Webhook queue','Paused','Disabled by default']]
 ]
 const buttons=document.querySelectorAll('.tabs button')
 function show(index){
@@ -112,6 +113,23 @@ function show(index){
    table.rows[4].cells[2].textContent=posted?'Zero ITC used':'Cash payable'
    toggle.textContent=posted?'Reset preview':'Post payroll & apply Rule 88A offset'
    toggle.setAttribute('aria-pressed',String(posted))
+  }
+  region.append(toggle)
+ }
+ if(index===12){
+  const toggle=document.createElement('button')
+  toggle.type='button'
+  toggle.textContent='Sync branch package & replay check'
+  toggle.setAttribute('aria-pressed','false')
+  toggle.onclick=()=>{
+   const synced=toggle.getAttribute('aria-pressed')==='false'
+   table.rows[1].cells[1].textContent=synced?'0 pending':'1 pending'
+   table.rows[1].cells[2].textContent=synced?'HMAC verified · 1×':'HMAC-SHA256'
+   table.rows[2].cells[1].textContent=synced?'seq 43':'seq 42'
+   table.rows[2].cells[2].textContent=synced?'Replay ignored':'expected_seq 409'
+   table.rows[3].cells[2].textContent=synced?'Consolidated OK':'Read-only'
+   toggle.textContent=synced?'Reset sync preview':'Sync branch package & replay check'
+   toggle.setAttribute('aria-pressed',String(synced))
   }
   region.append(toggle)
  }
