@@ -6,6 +6,7 @@ from urllib.request import Request, urlopen
 from tkinter import messagebox
 import certifi
 from engine import HOME
+from widgets import has_grab
 
 VERSION = "6.7.1"
 ROOT = HOME / "updates"
@@ -340,7 +341,7 @@ class Updates:
 
     def poll(self):
         self.root.after(500, self.poll)
-        if self.gui.busy or self.root.grab_current() or self.queue.empty():
+        if self.gui.busy or has_grab(self.root) or self.queue.empty():
             return
         manual, result, error, info = self.queue.get()
         self.running = False
@@ -397,7 +398,7 @@ class Updates:
                 "Use Check for updates to download a newer build.",
                 parent=self.root,
             )
-        if self.gui.busy or self.root.grab_current():
+        if self.gui.busy or has_grab(self.root):
             return
         if messagebox.askyesno(
             "Restart Lakeside",

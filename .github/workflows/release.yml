@@ -50,6 +50,7 @@ jobs:
 
           **Fixed in 6.7.1**
 
+          - Fixed repeated “popdown” errors while a dropdown is open. Background checks now wait until the list closes.
           - Tally migration separates cancelled and optional vouchers from posted balances. Invalid dates, missing ledger details and malformed line amounts go to review without blocking valid vouchers.
           - Repeated voucher numbers receive unique references even when their GUID prefixes match.
           - Backup retention checks the recorded SHA-256 before pruning and skips symlinks and replaced files.

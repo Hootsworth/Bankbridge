@@ -12,7 +12,7 @@ Lakeside is a native desktop application for Indian bank statements, invoice imp
 
 ## Getting started
 
-**Fixed in 6.7.1** — Tally migration quarantines cancelled, optional and invalid vouchers, and resolves repeated references. Scheduled retention skips changed archives and symlinks. If you migrated with 6.7.0, compare your posted vouchers against the original export. Updating does not rewrite existing entries.
+**Fixed in 6.7.1** — Opening a dropdown no longer triggers repeated “popdown” error dialogs. Tally migration quarantines cancelled, optional and invalid vouchers, and resolves repeated references. Scheduled retention skips changed archives and symlinks. If you migrated with 6.7.0, compare your posted vouchers against the original export. Updating does not rewrite existing entries.
 
 **New in 6.7.0** — Under Books → Operations → Company & collaboration, preview Tally XML or JSON exports and import supported records into a fresh company. Security & backups offers verified backup runs and encrypted vault copies. See [scope and recovery guidance](SECURITY.md).
 

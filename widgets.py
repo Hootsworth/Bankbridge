@@ -283,11 +283,21 @@ def table(parent, cols):
     return tree
 
 
+def has_grab(widget):
+    # Tk creates combobox popdowns in Tcl. grab_current() attempts to map
+    # their paths to Python widgets and raises KeyError while they are open.
+    return bool(widget.tk.call("grab", "current", widget._w))
+
+
 def dialog(parent, title, w=560, h=420):
     d = tk.Toplevel(parent, bg=WHITE)
     d.title(title)
     d.transient(parent)
-    previous = parent.grab_current()
+    try:
+        previous = parent.grab_current()
+    except KeyError:
+        # Only restore Python-owned dialogs, never transient Tcl popdowns.
+        previous = None
     if previous:
 
         def restore(event):

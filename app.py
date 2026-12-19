@@ -348,7 +348,7 @@ class Desktop(ReviewTools, Accounting):
             self.busy
             or self.probing
             or (self.port and not show)
-            or self.root.grab_current()
+            or has_grab(self.root)
         ):
             return
         self.probing = True
@@ -366,7 +366,7 @@ class Desktop(ReviewTools, Accounting):
 
     def connected(self, p, names, why, show):
         self.probing = False
-        if self.mode != "Tally Connect" or self.busy or self.root.grab_current():
+        if self.mode != "Tally Connect" or self.busy or has_grab(self.root):
             return
         self.port = p
         self.companies = names
@@ -1491,6 +1491,18 @@ def main():
     if "--smoke" in sys.argv:
         with tempfile.TemporaryDirectory() as home:
             gui = Desktop(root, e.Journal(Path(home) / "test.sqlite"), True)
+            # Simulate Tk's private combobox window, which has no Python widget.
+            combo = box(root, ("One", "Two"))
+            popup = str(combo) + ".popdown"
+            root.tk.call("frame", popup)
+            try:
+                root.tk.call("grab", "set", popup)
+                assert has_grab(root)
+                gui.updates.poll()
+            finally:
+                root.tk.call("grab", "release", popup)
+                combo.destroy()
+            assert not has_grab(root)
             from local_books import setup
 
             localfile = Path(home) / "demo.lakeside"

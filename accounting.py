@@ -353,7 +353,7 @@ class Accounting:
     def timer(self):
         try:
             folder = self.j.setting("watch")
-            if not self.busy and not self.root.grab_current():
+            if not self.busy and not has_grab(self.root):
                 if folder:
                     self.seen, files = routines.scan(folder, self.seen)
                     ignored = set(json.loads(self.j.setting("handled") or "[]"))
