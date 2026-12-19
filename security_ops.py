@@ -366,15 +366,17 @@ def run_scheduled_backup(path, secret, *, schedule_id=None, recovery_count=0):
     pruned = []
     with b.transaction(path, True, owner=True) as db:
         candidates = []
-        for (filename,) in db.execute(
-            "SELECT backup_path FROM backup_runs WHERE schedule_id=? AND verified=1 ORDER BY id DESC",
+        for filename, expected_digest in db.execute(
+            "SELECT backup_path, sha256 FROM backup_runs WHERE schedule_id=? AND verified=1 ORDER BY id DESC",
             (sched_id,),
         ):
             old_file = Path(filename)
             if (
                 old_file.parent.resolve() == tdir.resolve()
                 and old_file.suffix == ".lsbak"
+                and not old_file.is_symlink()
                 and old_file.is_file()
+                and hashlib.sha256(old_file.read_bytes()).hexdigest() == expected_digest
             ):
                 candidates.append(old_file)
         for old_file in candidates[retention_count - 1 :]:

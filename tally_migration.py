@@ -115,7 +115,7 @@ def _text(el, tag, default=""):
 def _parse_tally_date(value):
     s = str(value or "").strip()
     if re.fullmatch(r"\d{8}", s):
-        return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
+        s = f"{s[:4]}-{s[4:6]}-{s[6:8]}"
     return b.iso(s)
 
 
@@ -213,6 +213,13 @@ def detect_source_format(source_path):
     if text.startswith("{") or text.startswith("["):
         return "tally_json"
     raise ValueError(EXPORT_INSTRUCTIONS)
+
+
+def _inactive_status(cancelled, optional):
+    for flag, status in ((cancelled, "Cancelled"), (optional, "Optional")):
+        if str(flag).strip().casefold() in ("yes", "true", "1"):
+            return f"{status} voucher excluded from posted balances."
+    return ""
 
 
 def _parse_xml(path):
@@ -313,7 +320,8 @@ def _parse_xml(path):
             guid = (_text(elem, "GUID") or elem.attrib.get("REMOTEID") or vnum).strip()
             narration = _text(elem, "NARRATION") or f"Migrated {vtype} {vnum}"
             canonical_type = SUPPORTED_VOUCHER_TYPES.get(vtype.casefold())
-            if not canonical_type:
+            status = _inactive_status(_text(elem, "ISCANCELLED"), _text(elem, "ISOPTIONAL"))
+            if status or not canonical_type:
                 quarantined.append(
                     {
                         "source_ref": vnum,
@@ -321,7 +329,7 @@ def _parse_xml(path):
                         "voucher_type": vtype or "Unknown",
                         "date": vdate_raw,
                         "narration": narration,
-                        "reason": f"Unsupported Tally voucher type '{vtype}'.",
+                        "reason": status or f"Unsupported Tally voucher type '{vtype}'.",
                     }
                 )
                 continue
@@ -345,85 +353,93 @@ def _parse_xml(path):
             ccs = []
             bank_dates = []
             inv_lines = []
-            for sub in elem:
-                stag = _clean_tag(sub.tag)
-                if stag in ("ALLLEDGERENTRIES.LIST", "LEDGERENTRIES.LIST"):
-                    lname = _text(sub, "LEDGERNAME")
-                    amt_raw = _text(sub, "AMOUNT")
-                    if not lname or not amt_raw:
-                        continue
-                    paise = _parse_tally_amount_paise(amt_raw, invert_sign=True)
-                    if paise:
-                        lines.append({"ledger": lname, "amount_paise": paise})
-                    for child in sub:
-                        ctag = _clean_tag(child.tag)
-                        if ctag == "BILLALLOCATIONS.LIST":
-                            bname = _text(child, "NAME")
-                            btype = _text(child, "BILLTYPE")
-                            bamt_raw = _text(child, "AMOUNT")
-                            bamt = (
-                                abs(_parse_tally_amount_paise(bamt_raw, invert_sign=True))
-                                if bamt_raw
-                                else abs(paise)
-                            )
-                            if bname:
-                                bills.append(
-                                    {
-                                        "ledger": lname,
-                                        "bill_ref": bname,
-                                        "bill_type": btype,
-                                        "amount_paise": bamt,
-                                    }
+            try:
+                for sub in elem:
+                    stag = _clean_tag(sub.tag)
+                    if stag in ("ALLLEDGERENTRIES.LIST", "LEDGERENTRIES.LIST"):
+                        lname = _text(sub, "LEDGERNAME")
+                        amt_raw = _text(sub, "AMOUNT")
+                        if not lname or not amt_raw:
+                            raise ValueError("Incomplete ledger entry.")
+                        paise = _parse_tally_amount_paise(amt_raw, invert_sign=True)
+                        if paise:
+                            lines.append({"ledger": lname, "amount_paise": paise})
+                        for child in sub:
+                            ctag = _clean_tag(child.tag)
+                            if ctag == "BILLALLOCATIONS.LIST":
+                                bname = _text(child, "NAME")
+                                btype = _text(child, "BILLTYPE")
+                                bamt_raw = _text(child, "AMOUNT")
+                                bamt = (
+                                    abs(_parse_tally_amount_paise(bamt_raw, invert_sign=True))
+                                    if bamt_raw
+                                    else abs(paise)
                                 )
-                        elif ctag == "COSTCENTREALLOCATIONS.LIST":
-                            cname = _text(child, "NAME")
-                            camt_raw = _text(child, "AMOUNT")
-                            if cname:
-                                ccs.append(
-                                    {
-                                        "cost_centre": cname,
-                                        "ledger": lname,
-                                        "amount_paise": (
-                                            abs(
-                                                _parse_tally_amount_paise(
-                                                    camt_raw, invert_sign=True
-                                                )
-                                            )
-                                            if camt_raw
-                                            else abs(paise)
-                                        ),
-                                    }
-                                )
-                        elif ctag == "BANKALLOCATIONS.LIST":
-                            bdt = _text(child, "BANKERSDATE") or _text(child, "INSTRUMENTDATE")
-                            if bdt:
-                                try:
-                                    bank_dates.append(
+                                if bname:
+                                    bills.append(
                                         {
                                             "ledger": lname,
-                                            "cleared_date": _parse_tally_date(bdt),
-                                            "instrument": _text(child, "INSTRUMENTNUMBER"),
+                                            "bill_ref": bname,
+                                            "bill_type": btype,
+                                            "amount_paise": bamt,
                                         }
                                     )
-                                except ValueError:
-                                    pass
-                elif stag == "ALLINVENTORYENTRIES.LIST":
-                    sname = _text(sub, "STOCKITEMNAME")
-                    qty, unit = _parse_tally_qty(_text(sub, "ACTUALQTY") or _text(sub, "BILLEDQTY"))
-                    amt_raw = _text(sub, "AMOUNT")
-                    if sname:
-                        inv_lines.append(
-                            {
-                                "item": sname,
-                                "qty": str(abs(qty)),
-                                "unit": unit,
-                                "amount_paise": (
-                                    abs(_parse_tally_amount_paise(amt_raw, invert_sign=True))
-                                    if amt_raw
-                                    else 0
-                                ),
-                            }
-                        )
+                            elif ctag == "COSTCENTREALLOCATIONS.LIST":
+                                cname = _text(child, "NAME")
+                                camt_raw = _text(child, "AMOUNT")
+                                if cname:
+                                    ccs.append(
+                                        {
+                                            "cost_centre": cname,
+                                            "ledger": lname,
+                                            "amount_paise": (
+                                                abs(
+                                                    _parse_tally_amount_paise(
+                                                        camt_raw, invert_sign=True
+                                                    )
+                                                )
+                                                if camt_raw
+                                                else abs(paise)
+                                            ),
+                                        }
+                                    )
+                            elif ctag == "BANKALLOCATIONS.LIST":
+                                bdt = _text(child, "BANKERSDATE") or _text(child, "INSTRUMENTDATE")
+                                if bdt:
+                                    try:
+                                        bank_dates.append(
+                                            {
+                                                "ledger": lname,
+                                                "cleared_date": _parse_tally_date(bdt),
+                                                "instrument": _text(child, "INSTRUMENTNUMBER"),
+                                            }
+                                        )
+                                    except ValueError:
+                                        pass
+                    elif stag == "ALLINVENTORYENTRIES.LIST":
+                        sname = _text(sub, "STOCKITEMNAME")
+                        qty, unit = _parse_tally_qty(_text(sub, "ACTUALQTY") or _text(sub, "BILLEDQTY"))
+                        amt_raw = _text(sub, "AMOUNT")
+                        if sname:
+                            inv_lines.append(
+                                {
+                                    "item": sname,
+                                    "qty": str(abs(qty)),
+                                    "unit": unit,
+                                    "amount_paise": (
+                                        abs(_parse_tally_amount_paise(amt_raw, invert_sign=True))
+                                        if amt_raw
+                                        else 0
+                                    ),
+                                }
+                            )
+
+            except ValueError as exc:
+                quarantined.append({
+                    "source_ref": vnum, "guid": guid, "voucher_type": vtype,
+                    "date": vdate, "narration": narration, "reason": str(exc),
+                })
+                continue
 
             total = sum(ln["amount_paise"] for ln in lines)
             if len(lines) < 2 or total != 0:
@@ -529,7 +545,8 @@ def _parse_json(path):
         guid = str(v.get("guid") or vnum).strip()
         narration = str(v.get("narration") or v.get("memo") or f"Migrated {vtype} {vnum}").strip()
         canonical_type = SUPPORTED_VOUCHER_TYPES.get(vtype.casefold())
-        if not canonical_type:
+        status = _inactive_status(v.get("cancelled", v.get("iscancelled")), v.get("optional", v.get("isoptional")))
+        if status or not canonical_type:
             quarantined.append(
                 {
                     "source_ref": vnum,
@@ -537,7 +554,7 @@ def _parse_json(path):
                     "voucher_type": vtype or "Unknown",
                     "date": str(v.get("date", "")),
                     "narration": narration,
-                    "reason": f"Unsupported Tally voucher type '{vtype}'.",
+                    "reason": status or f"Unsupported Tally voucher type '{vtype}'.",
                 }
             )
             continue
@@ -556,13 +573,28 @@ def _parse_json(path):
             )
             continue
         lines = []
-        for ln in v.get("lines") or []:
-            amt = ln.get("amount_paise")
-            if amt is None:
-                amt = _parse_tally_amount_paise(
-                    ln.get("amount", "0"), invert_sign=bool(v.get("tally_sign", False))
-                )
-            lines.append({"ledger": str(ln["ledger"]).strip(), "amount_paise": int(amt)})
+        try:
+            for ln in v.get("lines") or []:
+                if not isinstance(ln, dict):
+                    raise ValueError("Expected a ledger entry.")
+                ledger = b.label(ln.get("ledger"))
+                amt = ln.get("amount_paise")
+                if amt is None:
+                    if ln.get("amount") is None or not str(ln["amount"]).strip():
+                        raise ValueError("Missing ledger amount.")
+                    amt = _parse_tally_amount_paise(
+                        ln["amount"], invert_sign=bool(v.get("tally_sign", False))
+                    )
+                if not re.fullmatch(r"[+-]?\d+", str(amt).strip()):
+                    raise ValueError("Expected a whole number of paise.")
+                if int(amt):
+                    lines.append({"ledger": ledger, "amount_paise": int(amt)})
+        except ValueError as exc:
+            quarantined.append({
+                "source_ref": vnum, "guid": guid, "voucher_type": vtype,
+                "date": vdate, "narration": narration, "reason": str(exc),
+            })
+            continue
         total = sum(ln["amount_paise"] for ln in lines)
         if len(lines) < 2 or total != 0:
             quarantined.append(
@@ -847,10 +879,11 @@ def execute_tally_migration(
                             f"Voucher {v['ref']} date {vday} precedes company start {start_iso}."
                         )
                     ref = v["ref"]
-                    if b.key(ref) in used_refs or db.execute(
-                        "SELECT 1 FROM journal WHERE ref=?", (ref,)
-                    ).fetchone():
-                        ref = f"{v['ref']}-{v['guid'][:8]}"
+                    counter = 1
+                    while b.key(ref) in used_refs:
+                        counter += 1
+                        suffix = f"-{counter}"
+                        ref = v["ref"][:256 - len(suffix)] + suffix
                     used_refs.add(b.key(ref))
                     lines = []
                     for ln in v["lines"]:

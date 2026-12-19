@@ -7,7 +7,7 @@ from tkinter import messagebox
 import certifi
 from engine import HOME
 
-VERSION = "6.7.0"
+VERSION = "6.7.1"
 ROOT = HOME / "updates"
 REPO = "Hootsworth/Bankbridge"
 LIMIT = 300 * 1024**2

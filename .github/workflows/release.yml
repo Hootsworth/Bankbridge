@@ -48,107 +48,19 @@ jobs:
           cat > notes.md <<'NOTES'
           Portable Lakeside for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Lakeside.exe on Windows, Lakeside.app on macOS, or ./Lakeside on Linux. Python is included.
 
-          **Upgrade** — Close the old app and copy your original company file before upgrading. Use 6.7.0 for upgraded books. Older versions lack the new controls. Working files are unencrypted. Keep your backup and Owner passwords safe.
+          **Fixed in 6.7.1**
 
-          **6.7.0 · Migration, vaults and recovery**
+          - Tally migration separates cancelled and optional vouchers from posted balances. Invalid dates, missing ledger details and malformed line amounts go to review without blocking valid vouchers.
+          - Repeated voucher numbers receive unique references even when their GUID prefixes match.
+          - Backup retention checks the recorded SHA-256 before pruning and skips symlinks and replaced files.
+          - Packaged upgrade tests now include 6.7.0.
 
-          - Preview supported Tally XML or JSON exports, create a fresh company and review quarantined records and differences.
-          - Create and unlock verified encrypted vault copies. Run encrypted backups with retention scoped to the current company.
-          - Schema 9 adds migration history and backup settings. Publisher signing, unattended backup scheduling and independent review remain outstanding.
+          **Before upgrading**
 
-          **6.6.1 · Desktop navigation and regression checks**
+          Close Lakeside and copy your company file. Working files are unencrypted. Keep backup passwords safe. This patch uses schema 9 and leaves existing entries unchanged. If you imported with 6.7.0, compare posted vouchers with the original export, especially cancelled and optional entries.
 
-          - Operations groups stock, payroll, compliance, finance and collaboration by task.
-          - Packaged builds test updating from 6.6.0 in addition to previous releases.
+          Packages are unsigned and macOS builds are not notarized. Check SHA256SUMS.txt. Test Tally posting on a copy first.
 
-          **6.6.0 · Phases 5 & 6: CA workspace, multi-user server, branch sync, Developer API, plugins & UX**
-
-          - Schema v8 additive migration with reversible Owner-only `v8 → v7 → v6 → v5 → v4 → v3 → v2` rollback.
-          - CA workspace (`Operations → CA workspace…`): multi-client SQLite store with strict reviewer isolation, deadlines, per-company closing checklists & review notes, delegated maker-checker approvals, and client-boundary batch checks.
-          - Multi-user server (`Operations → Multi-user server…`): stdlib HTTP server with SQLite WAL + per-company `RLock`, bearer sessions with Owner revocation, `Idempotency-Key` deduplication, `expected_seq` `409` concurrency protection, role checks, encrypted backup endpoint, and monitoring stats.
-          - Branch synchronisation (`Operations → Branch sync…`): device registration & revocation, durable outbox, HMAC-SHA256 signed packages, inbox double-replay idempotency, conflict review & resolution, and read-only consolidated Trial Balance across branches.
-          - Developer API (`API.md`, `Operations → Extensions, API & custom…`): read-only `ReportingDriver` (`?mode=ro`), scoped API keys (`/api/v1/`), disabled-by-default HMAC-SHA256 webhooks, and CSV/XML interchange exporters.
-          - Permissioned extension framework: rejects raw `.tdl`/`.tcp`/binary files, typed custom fields, custom voucher forms, declarative report designer with AST-safe formulas, pinned reports, and TDL migration helper.
-          - UX & accessibility: `Ctrl+K`/`Cmd+K` global command palette & search across ledgers/aliases/vouchers/reports/stock, customizable dashboard & diagnostics, dark mode, recent companies, interactive sample company, and approval-gated outbound messaging.
-
-          **6.0.0 · Phases 3 & 4: Job work, payroll, compliance, and Indian taxation & statutory reporting**
-
-          - Schema v6 additive migration with reversible Owner-only `v6 → v5 → v4 → v3 → v2` rollback.
-          - Job Work Out and In (`Operations → Job work…`) with contractor custody tracking, partial/full finish with fee capitalization, unused returns, process losses, GST Sec 143 (`> 365 days`) ageing alerts, plus E5 partial finish, WIP write-off, production cancellation, and recursive multi-level MRP.
-          - Employee management (`Operations → Employees & attendance…`) with groups, shifts, effective-dated salary revisions, FY leave balances, bulk attendance, overtime, piece-rate pay, and exact mid-month proration.
-          - Payroll & compliance (`Operations → Payroll & compliance…`) with idempotent runs posting one aggregate balanced journal, `fpdf2` payslip PDFs, advances, bank advice CSV, full & final settlements, period/state PF/ESI/PT/TDS calculators, EPFO ECR / ESIC / PT / Form 24Q exports, and independent `payroll_access` permissions.
-          - Inward GST & RCM (`Tax centre → Tax tools`) with Sec 17(5) blocked credit capitalization, specific-unit cess, Export/SEZ with payment, partial GST advance adjustments, and Composition CMP-08 summary.
-          - GSTR-1/1A/3B/2B offline JSON & SHA-256 exports implementing strict **Sec 49 / Rule 88A** ITC offset (RCM 100% cash; IGST exhausted first; no CGST↔SGST cross-utilization; only matched & Eligible-reviewed 2B ITC claimed).
-          - Shared TDS/TCS bank challans across entries, Form 16A/27D/131/133 working-copy PDFs, and caret-delimited NSDL/Protean FVU (`FH`/`BH`/`CD`/`DD`) export with structural validation.
-          - MSME Sec 15 (15d default, max 45d written agreement), Sec 16 compound monthly interest (3× RBI Bank Rate), Sec 43B(h) disallowance, MCA MSME Form-1 CSV, Schedule III Division I Financial Statements & Notes, and signed Form 3CD / MCA Rule 11(g) Statutory Audit Pack (`Operations → Compliance → Statutory`).
-          - Windows updater fix: retry directory rename on transient `WinError 5` file locks after `--verify-build` in `updates.py` and `smoke_update.py`.
-
-          **5.6.2 · Phase 2 unified inventory, invoicing, orders, POS and GST**
-
-          - Schema v4 additive migration adding `party_addresses`, `unit_conversions`, `commercial_docs`, and `commercial_lines` with reversible Owner-only `v4 → v3` rollback.
-          - Single-transaction multi-item sales and purchase invoices integrating inventory deduction/receipt, proportional landed freight, COGS, revenue, inward/outward GST (including RCM), `Supply` events for GSTR-1/3B, customer/supplier outstanding, and bilingual PDF generation with QR codes.
-          - Multi-item sales and purchase orders with automatic stock reservation, partial fulfilment, cancellation releasing holds, linked credit/debit-note returns with optional restock and auto-allocation, and linked replacements.
-          - Multiple customer and supplier billing/shipping addresses (`Trade & banking → Party addresses…`) and integrated commercial workspace (`Trade & banking → Integrated orders & invoices…`).
-          - Integrated POS sale and refund (`Operations → Integrated POS…`) posting shift-linked Cash/Card/UPI tenders, stock deduction/return, COGS, and GST together with exact shift reconciliation.
-          - Fractional stock quantities (milli-units, 3 decimals), multi-unit conversions, atomic bulk serial receipts, and linked sales/purchase stock returns.
-
-          **5.6.1 · Phase 1 core accounting, voucher management and data integrity**
-
-          - Schema v3 additive migration with normalized `journal_lines`, versioned `schema_migrations`, and reversible Owner-only `v3 → v2` rollback.
-          - Permanent ledger IDs (`LDG-...`), safe ledger renaming without rewriting history, aliases, archival and opening suspense review.
-          - Custom voucher types, concurrency-safe automatic numbering series, drafts, optional vouchers, postdated and auto-reversing vouchers, and voucher duplication.
-          - Comparative financial statements (Trial Balance, P&L, Balance Sheet) and complete drill-down from report totals to vouchers and linked source records.
-          - SHA-256 tamper-evident audit hash chain, Ed25519 digitally signed audit exports and offline verification, independent maker-checker approval workflows, and prior report reconstruction.
-          - Backup recovery codes for encrypted `.lsbak` archives and single-use offline Owner access recovery codes.
-          - Unified accounting preview and single-destination posting across Local Books and Tally Connect with shared source IDs (`BB-...` / `LS-...`) and zero cross-destination fallback.
-
-          **Books → Operations → Compliance and Inventory**
-
-          - 5.0 · Supplier dues, MSME classifications, journal and edit history CSV exports, and draft Division I groupings. Review with your accountant.
-          - 5.1 · Review and authorise local filing drafts. Preserve externally signed documents and responses. No online submission, signing or signature validation.
-          - 5.2 · Items, variants, barcodes, packs and dated price tiers.
-          - 5.3 · Bins, transfers, traceable lots and serials, quarantine, expiry and physical counts.
-          - 5.4 · FIFO, moving and batch averages, landed charges, control accounts and backdated cost adjustments.
-          - 5.5 · Reservations, shortfalls, transit, consignment and customer custody.
-          - 5.6 · Recipes, production orders, WIP, overheads, recovery and actual yield.
-          - Legacy Inventory screens use whole units, while Integrated orders, invoices, POS, and unit conversions support fractional quantities (3 decimals) and post stock, COGS, GST, and outstanding in one transaction. Splitting is disabled after stock movements.
-
-          **Books → Operations → Tax centre** — Offline preview. Test on a copy with your accountant. No portal connection, official file generation, automatic credit claim or built-in FVU validation.
-
-          - 4.7 · Compare GST snapshots across GSTR-1, 1A, outward 3B, 2B and IMS. Review individual differences and annual totals.
-          - 4.8 · Prepare local e-invoice and road e-way bill drafts, simulate responses or attach external evidence. Unknown outcomes block retries.
-          - 4.9 · Review annual TDS/TCS thresholds, post tax and challans, track corrections and certificates, export quarterly working papers and record external validation results.
-
-          - 4.0–4.2 · Counter sales and refunds across shifts, project budgets and scenarios, dated foreign invoices, partial settlements and reversing revaluations.
-          - 4.3–4.4 · Cash and funds movements, forecasts, ratios, fixed assets, closed-year opening files and two-company elimination reports.
-          - 4.5–4.6 · Local outward GST worksheets with dated user-entered rates, previews, advances and linked notes. No statutory invoicing, filing or automatic credit claims. Validate with your accountant.
-          - 3.7 · Migrate opening entries or full history to a new company with normalized CSV templates, source counts, balance checks and an open-item preview.
-          - 3.8 · Create single-item proposals and orders, fulfil in parts, invoice, return and cancel with recorded reversals.
-          - 3.9 · Design English or English and Hindi PDFs, preserve original copies, open for printing or save an unsent email draft.
-          - 3.0–3.2 · Party terms and limits, invoices and returns, ageing and local reminders.
-          - 3.3–3.5 · Import statements into Books, reconcile transfers, handle cheques and review gateway and marketplace payouts with a CSV template.
-          - 3.6 · Simulated payments and feed with consent and separate approval. No live bank connection, fund transfers or statutory invoice generation.
-          - Use the version menu in 3.6, 3.9, 4.6, 4.9, 5.6, 5.6.1, 5.6.2, 6.0.0, 6.6.0 or 6.6.1 to update or install 6.7.0 manually. Desktop builds check GitHub for updates, verify downloads and ask before restarting. Disable automatic downloads in the version menu. Source installations update manually.
-          - 2.7 · Review aged balances under Outstanding. Match payments, split receipts across bills and undo individual matches.
-          - 2.8 · Add Owners, Bookkeepers and Viewers. Review audit events and lock or reopen periods. Roles apply inside Books only.
-          - 2.9 · Create verified encrypted backups and restore to a new file. Close completed April–March years with a mandatory pre-close backup and permanent year lock.
-          - [Books guide and limitations](https://github.com/Hootsworth/Bankbridge/blob/v6.7.0/BOOKS.md). Books remains separate from Tally Connect.
-          - CSV imports include format guides, blank templates and downloadable issue reports.
-          - Tally Connect includes sales and purchase registers, credit and debit notes, item lines and approval for new parties.
-          - Compare exported B2B invoice data with GSTR-1 and GSTR-2B files locally. No filing or automatic tax adjustments.
-          - Schedule recurring vouchers for review, watch a local folder and set amount limits on ledger rules.
-          - Banking tools include read-only dry run and diagnostics, review drafts, split vouchers, partial bill settlement, named spreadsheet templates and worksheet selection.
-          - Verify bill allocations in a test company first. Standard direct debtor and creditor groups with readable outstanding bills are required.
-          - Convert INR bank statements into TallyPrime Payment, Receipt and Contra vouchers. Export XML or connect to a local TallyPrime HTTP server.
-          - Native desktop app with no web server or AI. Approve missing ledgers in bulk and remember corrections.
-          - Cancel a batch or resolve individual pending rows without repeating confirmed sends. Compare movements with Tally and export an activity log.
-          - Recognises late header rows, Remarks (Narration) and Widthdrawal Amt. Checks missing Tally voucher dates against a read-only Day Book export.
-          - Bank-scoped duplicate lookup retries incomplete replies, keeps the connection open and identifies unresolved vouchers. Payment and Receipt column names are supported.
-          - Handles common spreadsheet layout problems and supports manual column mapping.
-          - Each packaged app passed startup and sample-import tests on its target runner.
-
-          **Before live use** — Test on a company copy. Tally responses were simulated. Check the destination, totals and prior entries before enabling automatic posting. The app checks Tally vouchers and local history. Review exceptions before using automatic posting. These binaries have no publisher signature or Apple notarization. Compare SHA-256 digests or use the source installation if the binary is blocked.
-
-          [Setup and limitations](https://github.com/Hootsworth/Bankbridge#readme)
+          [Books guide](https://github.com/Hootsworth/Bankbridge/blob/v6.7.1/BOOKS.md) · [Previous releases](https://github.com/Hootsworth/Bankbridge/releases)
           NOTES
           gh release create "$TAG" release/* --target "$COMMIT" --title "Lakeside $TAG" --notes-file notes.md

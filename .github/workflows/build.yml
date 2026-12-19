@@ -93,6 +93,13 @@ jobs:
           persist-credentials: false
           sparse-checkout: updates.py
           sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 166c9a979b5eec74c6b1763c32c87e2789f82914
+          path: from670
+          persist-credentials: false
+          sparse-checkout: updates.py
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'

@@ -177,6 +177,45 @@ class Phase7Tests(unittest.TestCase):
         lb.setup(p, name, start)
         return p
 
+    def test_migration_excludes_inactive_invalid_and_incomplete_vouchers(self):
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "export.xml"
+            for change in ("<ISCANCELLED>Yes</ISCANCELLED>", "<ISOPTIONAL>Yes</ISOPTIONAL>",
+                           "<ALLLEDGERENTRIES.LIST><AMOUNT>1</AMOUNT></ALLLEDGERENTRIES.LIST>"):
+                source.write_text(SAMPLE_TALLY_XML.replace("<GUID>guid-pay", change + "<GUID>guid-pay"))
+                preview = tm.preview_tally_migration(source)
+                self.assertEqual(preview["counts"]["ready_vouchers"], 2)
+                self.assertEqual(preview["counts"]["quarantined_vouchers"], 2)
+            source.write_text(SAMPLE_TALLY_XML.replace("-3000.00", "bad"))
+            self.assertEqual(tm.preview_tally_migration(source)["counts"]["ready_vouchers"], 2)
+
+            voucher = {"type": "Payment", "ref": "1", "date": "20250401",
+                       "lines": [{"ledger": "Rent", "amount": "10"},
+                                 {"ledger": "Bank", "amount": "-10"}]}
+            bad = [{"date": "20250229"}, {"cancelled": True}, {"optional": "YES"},
+                   {"lines": [{}]}, {"lines": [{"ledger": "Rent", "amount": "bad"}]},
+                   {"lines": [{"ledger": name, "amount": 0} for name in ("Rent", "Bank")]}]
+            source.write_text(json.dumps({"vouchers": [voucher | change for change in bad]
+                                           + [voucher | {"guid": f"same-prefix-{i}"} for i in range(3)]}))
+            result = tm.execute_tally_migration(source, Path(td) / "new.lakeside", "Demo", "2025-04-01")
+            self.assertEqual(result["counts"]["imported_vouchers"], 3)
+            self.assertEqual(len(result["quarantined"]), len(bad))
+            self.assertTrue(result["trial_balance_match"])
+
+    def test_retention_preserves_replaced_archive_and_last_valid_backup(self):
+        with tempfile.TemporaryDirectory() as td:
+            company = self._make_company(Path(td))
+            sec.configure_backup_schedule(company, "daily", Path(td) / "copies", retention_count=2)
+            def run():
+                return Path(sec.run_scheduled_backup(company, "BackupStrongPass!2026")["backup_path"])
+            first, replaced = run(), run()
+            replaced.write_bytes(b"unrelated replacement")
+            run()
+            self.assertTrue(first.exists())
+            run()
+            self.assertFalse(first.exists())
+            self.assertEqual(replaced.read_bytes(), b"unrelated replacement")
+
     def test_tally_xml_json_migration_and_quarantine(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)

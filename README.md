@@ -4,13 +4,15 @@
 
 Lakeside is an offline-first accounting desktop app. Choose Books for independent INR ledgers or Tally Connect for the existing TallyPrime integration. They use separate stores. Opening a company never migrates or synchronises it automatically.
 
-## Lakeside Desktop 6.7.0
+## Lakeside Desktop 6.7.1
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 
 Lakeside is a native desktop application for Indian bank statements, invoice imports, GST comparison and recurring TallyPrime vouchers. It uses local rules and SQLite, with no browser, web server, AI model or cloud account.
 
 ## Getting started
+
+**Fixed in 6.7.1** — Tally migration quarantines cancelled, optional and invalid vouchers, and resolves repeated references. Scheduled retention skips changed archives and symlinks. If you migrated with 6.7.0, compare your posted vouchers against the original export. Updating does not rewrite existing entries.
 
 **New in 6.7.0** — Under Books → Operations → Company & collaboration, preview Tally XML or JSON exports and import supported records into a fresh company. Security & backups offers verified backup runs and encrypted vault copies. See [scope and recovery guidance](SECURITY.md).
 
