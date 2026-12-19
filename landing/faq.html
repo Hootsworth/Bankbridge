@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ · Lakeside</title>
+<meta name="description" content="Search Lakeside help for setup, backups, banking, invoices, tax and Tally Connect.">
+<link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a class="brand" href="./"><img src="mark.svg" alt="" width="36" height="36">Lakeside</a>
+<nav><a href="index.html">Home</a><a href="releases.html">Release notes</a><a href="faq.html" aria-current="page">FAQ</a></nav><a class="download" href="index.html#download">Download</a></header>
+<main>
+<section class="reading" id="faq"><small>Lakeside help</small><h1>Common questions</h1>
+<div class="search"><input type="search" aria-label="Search questions and answers" placeholder="Search questions and answers"></div>
+<p id="empty" role="status" hidden>No matches. Try “backup”, “Tally” or “invoice”.</p>
+<article><h2>Getting started</h2>
+<details><summary>How do I start a company?</summary><p>Choose Books → Create company and save a private .lakeside file. Add ledgers under Manage, enter opening balances and choose New voucher. Use the report menu to explore your accounts. Choose Company → Back up to save an encrypted copy. <a href="https://github.com/Hootsworth/Bankbridge/blob/main/BOOKS.md">Read the Books guide</a>.</p></details>
+<details><summary>Can I use it without TallyPrime installed?</summary><p>Yes. Books runs independently, with separate company files and no automatic sync to Tally. In Tally Connect you can also export XML for manual import on another computer. Direct posting requires TallyPrime’s local HTTP server and existing ledgers.</p></details>
+<details><summary>Where are my tools?</summary><p>Open Operations and choose Stock &amp; sales, People &amp; payroll, Tax &amp; compliance, Finance &amp; planning or Company &amp; collaboration. The command palette still lets you find a task by name.</p></details>
+<details><summary>Can I bring my existing books?</summary><p>Choose Migrate on the Books start screen. Save the CSV templates, then prepare your ledgers, vouchers and optional bill matches. Choose opening balances or full history. Compare the preview with your source reports before creating a new company. For TallyPrime, export XML or JSON and open Company &amp; collaboration under Operations. Review the preview and quarantined vouchers before using the new company.</p></details>
+<details><summary>Why do I keep seeing a “popdown” error?</summary><p>Earlier versions could show repeated errors while a dropdown was open. Dismiss the message and press Escape to close the list. Save your work and close Lakeside, then <a href="index.html#download">install 6.7.1</a> to get the fix.</p></details>
+<details><summary>How do updates work?</summary><p>Desktop builds from 3.6 check GitHub at startup and every eight hours. Lakeside checks the download size, SHA-256 digest and version, then asks when to restart. No books are uploaded. Use the version menu to check manually or disable automatic downloads. Source checkouts update manually.</p></details>
+<details><summary>Does my statement leave my computer?</summary><p>The app processes statements locally. Account mappings and import history are stored in a local, unencrypted database. Keep it and any exported XML private.</p></details>
+<details><summary>How do I close a year or restore a backup?</summary><p>After 31 March, review your reports and choose Company → Close year. Lakeside verifies an encrypted backup before transferring earnings and permanently locking the year. Restore backup opens a separate copy. Store your password safely. Lost passwords can’t be recovered.</p></details>
+<details><summary>Can my accountant review the books?</summary><p>Choose Company → Company access. Create your Owner login first, then add a Viewer for read-only access or a Bookkeeper to enter vouchers. Review changes under Audit history. Roles apply inside Lakeside. Keep the unencrypted working file in a private folder.</p></details></article>
+<article><h2>Banking and invoicing</h2>
+<details><summary>Can I reconcile a statement without Tally?</summary><p>Yes. In Books, choose Trade &amp; banking → Import bank statement. Match each movement to a voucher or record a new one. For a transfer, match the second bank’s statement to the same voucher. Bank reconciliation shows pending entries and the closing difference.</p></details>
+<details><summary>What if my bank uses an unusual layout?</summary><p>Lakeside searches beyond the first row for headings and shows which row it used. For unrecognised layouts, map the header row and column letters manually. Check flagged rows and running balances. For encrypted files, complex merged cells or formulas, save a clean copy with values first. Use one INR account per file. Lakeside reads 01/04/2025 as 01 Apr 2025. Choose month-first under Map / Templates for US dates.</p></details>
+<details><summary>Which CSV format should I use?</summary><p>Each import shows an example and offers a blank template. For local vouchers choose Manage → Import vouchers. Each line represents a debit or credit. Tally Connect has separate layouts for statements, registers and GST comparisons. Save the issue report to see what needs correcting.</p></details>
+<details><summary>How do I match a partial payment?</summary><p>In Books, record the invoice and receipt against the same customer ledger. Choose Manage → Match payments and confirm the amount. Outstanding shows the remaining balance. To correct a match, open Manage → Payment history and undo it.</p></details>
+<details><summary>Where do I find invoices and payouts?</summary><p>Trade &amp; banking brings together party terms, invoices, returns, overdue balances and cheque advice. Record settlement accepts a normalized CSV of marketplace or gateway payouts. Review fees, reserves and refunds before recording a deposit.</p></details>
+<details><summary>How do I invoice part of an order?</summary><p>Open Trade &amp; banking → Documents. Create an order for one item or service and record the quantity delivered. Invoice the delivered units in one or more batches. The register keeps track of how many units you still need to deliver and bill.</p></details>
+<details><summary>Can I reprint an invoice after changing the design?</summary><p>Yes. New documents retain their original PDFs. Owners can change number grouping, English and Hindi labels, colours, a footer and a QR code or barcode. Save a PDF, open it for printing or export an unsent email draft with the PDF attached.</p></details>
+<details><summary>Can Lakeside send money?</summary><p>No. The payment simulator lets two users practise approvals and check uncertain outcomes with local test data. It never connects to a live bank.</p></details></article>
+<article><h2>Stock and reports</h2>
+<details><summary>How do I keep stock and sales in sync?</summary><p>Use Trade &amp; banking → Integrated orders &amp; invoices or Operations → Integrated POS to update stock, COGS, GST, customer outstanding and PDFs in a single atomic transaction. Legacy Inventory screens also post their own entries — avoid recording the same sale twice. Open Inventory → View → Controls to check control-account totals.</p></details>
+<details><summary>What else can I do in Operations?</summary><p>Record a sale paid partly in cash and partly by UPI, refund a purchase against the original receipt and check the drawer at handover. You can also track project budgets, settle foreign invoices, model cash needs and record asset depreciation.</p></details>
+<details><summary>Will a forecast change my accounts?</summary><p>No. In Books, choose Operations → Cash &amp; forecasts to add a dated assumption. The projection starts with your closing cash and bank balances. The day book stays unchanged.</p></details>
+<details><summary>Can I compare two companies?</summary><p>Choose Operations → Consolidate companies to view two trial balances and offset a matching debit and credit in the report. Neither company file changes. You can also create a new opening file after closing a year.</p></details>
+<details><summary>What can I share with my accountant?</summary><p>Under Operations → Compliance, export supplier dues, MSME classifications, draft Schedule III groupings, voucher lines and edit history. You can also retain signed files and acknowledgements from an external provider. Online filing is disabled. <a href="https://github.com/Hootsworth/Bankbridge/blob/v5.6.0/BOOKS.md#compliance">Read the review guide</a>.</p></details></article>
+<article><h2>Tax worksheets</h2>
+<details><summary>How do I review GST in Books?</summary><p>Open Books → Operations → Tax centre. Compare your invoices with GSTR-1 and 1A, check outward totals against 3B and review purchases against 2B and IMS. Import one month at a time using the CSV template. <a href="https://github.com/Hootsworth/Bankbridge/blob/v5.6.0/BOOKS.md#tax-centre">See formats and examples</a>.</p></details>
+<details><summary>Can I generate an e-invoice or e-way bill?</summary><p>You can prepare a draft and practise the steps offline. For a real document, use your authorised provider and record the acknowledgement in Lakeside. If the provider times out, check the original request before trying again.</p></details>
+<details><summary>How do I review TDS and TCS?</summary><p>Set an annual rule with your accountant, preview the tax on a purchase or sale and record deposits against it. Export a quarterly working paper and record the result of a separate official validation. Lakeside cannot file returns or issue certificates.</p></details>
+<details><summary>Does Lakeside file GST returns?</summary><p>No. An Owner enters dated HSN or SAC rates. GST worksheets show the outward supply breakdown for review before you post it locally. Confirm rates and classifications with your accountant. The app does not issue statutory invoices or claim credits.</p></details></article>
+<article><h2>Tally Connect</h2>
+<details><summary>How do I connect to TallyPrime?</summary><p>Switch to Tally Connect and open the company on the same computer. Lakeside checks for the local Tally service automatically. In TallyPrime, look under F1 (Help) → Settings → Connectivity → Client/Server Configuration, or Exchange → Data Synchronization. Use Both or Server and confirm the port. Enter a custom port under Connection if needed.</p></details>
+<details><summary>How do I bring in sales and purchases?</summary><p>Open Tally Connect → Import → Sales / Purchases and save the CSV template. Use one register per voucher type, including separate files for credit and debit notes. Check quantities, tax amounts and totals. Select Parties to approve new ledgers, then complete their GST settings in Tally.</p></details>
+<details><summary>What can I compare in Tally Connect?</summary><p>Compare a register from your books with B2B invoices from GSTR-1 or GSTR-2B. Use a flat invoice sheet or supported JSON. The report flags missing invoices, repeated references and tax differences. Filing and tax decisions stay with you.</p></details>
+<details><summary>What happens when I add a file to a watched folder?</summary><p>While Lakeside is open, stable Excel and CSV files appear in Automation for review. Choose a bank statement or register to start. You can also schedule weekly, monthly, quarterly or yearly vouchers and review them when due.</p></details>
+<details><summary>What does a dry run check?</summary><p>Preview debits, credits and skipped rows without posting. With TallyPrime connected, Lakeside also checks current ledgers, duplicate candidates and assigned bills. Diagnostics checks the local connection. Test a copy of your company before posting to live books.</p></details>
+<details><summary>How do I settle a bill in TallyPrime?</summary><p>Connect TallyPrime, select a row and open Review → Split / Bills. Load bills, choose a debtor or creditor and confirm each reference and amount. Use positive receipts and negative payments. Direct Sundry Debtors or Sundry Creditors groups and readable bill balances are required.</p></details>
+<details><summary>What if a previous import stopped?</summary><p>Cancel run stops future sends and keeps confirmed vouchers. Open the same statement and choose Resolve pending, then Check in Tally. Mark an existing voucher as posted. Only clear a hold for retry after confirming the voucher is absent. Other ready rows can continue.</p></details>
+<details><summary>When will it send entries automatically?</summary><p>After you enable automation for an account, future uploads require a matching account number, holder and unambiguous ledger rules. Test on a copy of your company first. The integration was tested with simulated Tally responses. Lakeside checks the selected bank ledger and local import history. When voucher dates are missing, Lakeside can read the Day Book for the same period. Posting pauses if it still cannot verify entries. Review the reconciliation report for exceptions.</p></details></article></section>
+</main>
+<footer><strong>Lakeside</strong><a href="https://github.com/Hootsworth/Bankbridge/blob/main/BOOKS.md">Books guide</a><a href="https://github.com/Hootsworth/Bankbridge/issues">Report an issue</a><a href="https://github.com/Hootsworth/Bankbridge">GitHub</a></footer>
+<script>
+const search = document.querySelector('input')
+function filterQuestions(){
+ const query = search.value.toLowerCase().trim()
+ for(const group of document.querySelectorAll('article')){
+   for(const item of group.querySelectorAll('details')){
+     item.hidden = !item.textContent.toLowerCase().includes(query)
+   }
+   group.hidden = !group.querySelector('details:not([hidden])')
+ }
+ document.querySelector('#empty').hidden = !!document.querySelector('article:not([hidden])')
+}
+search.addEventListener('input',filterQuestions)
+filterQuestions()
+</script></body></html>

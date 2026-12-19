@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Release notes · Lakeside</title>
+<meta name="description" content="Changes and upgrade guidance for Lakeside Desktop.">
+<link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a class="brand" href="./"><img src="mark.svg" alt="" width="36" height="36">Lakeside</a>
+<nav><a href="index.html">Home</a><a href="releases.html" aria-current="page">Release notes</a><a href="faq.html">FAQ</a></nav><a class="download" href="index.html#download">Download</a></header>
+<main>
+<section class="reading"><small>Lakeside desktop</small><h1>Release notes</h1>
+<article><small>Latest · 6.7.1</small><h2>Dropdowns, imports and backups</h2>
+<ul><li>Opening a dropdown no longer causes repeated “popdown” error dialogs. Background checks wait until the dropdown closes.</li><li>Cancelled and optional Tally vouchers stay out of posted balances.</li>
+<li>Invalid calendar dates, incomplete ledger lines and malformed line amounts go to review. Valid entries can still import.</li>
+<li>Repeated voucher numbers get unique references, even when their identifiers start with the same characters.</li>
+<li>Backup retention skips symlinks and files whose contents have changed since the backup ran.</li></ul>
+<p><strong>Upgrading from 6.7.0?</strong> Back up your company first. Existing entries stay unchanged. If you imported Tally vouchers, compare them with the original export for cancelled or optional entries.</p>
+<a href="index.html#download">Download 6.7.1</a></article>
+<article><small>6.7.0</small><h2>Tally migration and recovery</h2><p>Preview XML and JSON exports, review exceptions and import supported entries into a new company. Save encrypted vault copies and manage backup retention.</p><a href="https://github.com/Hootsworth/Bankbridge/releases/tag/v6.7.0">Full notes for 6.7.0</a></article>
+<article><small>6.6.1</small><h2>Desktop navigation</h2><p>The Operations menu groups tools by task, from payroll to company administration.</p><a href="https://github.com/Hootsworth/Bankbridge/releases/tag/v6.6.1">Full notes for 6.6.1</a></article>
+<article><small>6.6.0</small><h2>Collaboration</h2><p>Manage clients in the CA workspace, sync branches and connect reporting tools through the developer API. Search with Ctrl+K or Cmd+K.</p><a href="https://github.com/Hootsworth/Bankbridge/blob/v6.6.1/BOOKS.md">Books guide</a></article>
+<article><small>6.0.0</small><h2>Payroll and compliance</h2><p>Track job work and attendance, run payroll and prepare GST and withholding worksheets.</p><a href="https://github.com/Hootsworth/Bankbridge/blob/v6.6.1/BOOKS.md">Books guide</a></article>
+<article><small>5.6.2</small><h2>Integrated sales and stock</h2><p>Post multi-item invoices, stock movements and receivables together. Track partial orders, returns and point-of-sale refunds.</p><a href="https://github.com/Hootsworth/Bankbridge/blob/v6.6.1/BOOKS.md">Books guide</a></article>
+<article><small>5.6.1</small><h2>Accounting controls</h2><p>Track ledger changes, prepare draft vouchers and review approvals and audit history.</p><a href="https://github.com/Hootsworth/Bankbridge/blob/v6.6.1/BOOKS.md">Books guide</a></article>
+<article><small>5.6.0</small><h2>Inventory and production</h2><p>Track warehouse stock, materials and production costs.</p><a href="https://github.com/Hootsworth/Bankbridge/releases/tag/v5.6.0">Full notes for 5.6.0</a></article><a href="https://github.com/Hootsworth/Bankbridge/releases">All releases on GitHub</a></section>
+</main>
+<footer><strong>Lakeside</strong><a href="https://github.com/Hootsworth/Bankbridge/blob/main/BOOKS.md">Books guide</a><a href="https://github.com/Hootsworth/Bankbridge/issues">Report an issue</a><a href="https://github.com/Hootsworth/Bankbridge">GitHub</a></footer>
+</body></html>

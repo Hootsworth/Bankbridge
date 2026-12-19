@@ -13,9 +13,8 @@ const views=[
  [['Payroll & tax (₹)','Gross / Liab','Status'],['Basic salary','₹40,000','Draft'],['PF / ESI / PT','₹0','Pending'],['Net pay (bank advice)','₹40,000','Not posted'],['GST RCM (cash only)','₹900','Cash payable']],
  [['Collaboration & API','State','Guard'],['Branch sync outbox','1 pending','HMAC-SHA256'],['Multi-user server','seq 42','expected_seq 409'],['ReportingDriver','?mode=ro','Read-only'],['Webhook queue','Paused','Disabled by default']]
 ]
-const buttons=document.querySelectorAll('.tabs button')
+const report = document.querySelector('#report')
 function show(index){
- buttons.forEach((b,i)=>b.setAttribute('aria-pressed',i===index))
  const table=document.createElement('table')
  views[index].forEach((line,i)=>{
   const row=table.insertRow()
@@ -146,5 +145,5 @@ function show(index){
   region.append(toggle)
  }
 }
-buttons.forEach((b,i)=>b.onclick=()=>show(i))
-show(0)
+report.onchange = () => show(report.selectedIndex)
+show(report.selectedIndex)
