@@ -8,7 +8,7 @@ import certifi
 from engine import HOME
 from widgets import has_grab
 
-VERSION = "6.9.0"
+VERSION = "6.9.1"
 ROOT = HOME / "updates"
 REPO = "Hootsworth/Bankbridge"
 LIMIT = 300 * 1024**2

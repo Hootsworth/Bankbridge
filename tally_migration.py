@@ -5,6 +5,7 @@ from collections import defaultdict
 from contextlib import closing
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -84,7 +85,9 @@ TALLY_GROUP_MAP = {
     "branch / divisions": "Other liabilities",
     "suspense a/c": "Other liabilities",
     "misc. expenses (asset)": "Other assets",
-    "primary": "Other assets",
+    "profit & loss a/c": "Reserves",
+    "retained earnings": "Reserves",
+    "bank od accounts": "Loans",
 }
 
 SUPPORTED_VOUCHER_TYPES = {
@@ -124,7 +127,14 @@ def _parse_tally_amount_paise(value, *, invert_sign=False):
     In Tally XML, negative amounts are Debit and positive amounts are Credit.
     When invert_sign=True, converts Tally sign -> Lakeside sign (Debit > 0, Credit < 0).
     """
-    s = str(value or "").strip().replace(",", "").replace("₹", "").replace("INR", "").strip()
+    s = (
+        str(value or "")
+        .strip()
+        .replace(",", "")
+        .replace("₹", "")
+        .replace("INR", "")
+        .strip()
+    )
     if not s:
         return 0
     # Handle optional Dr/Cr suffix in human-formatted exports.
@@ -137,7 +147,9 @@ def _parse_tally_amount_paise(value, *, invert_sign=False):
         dec = Decimal(num_str)
     except InvalidOperation as exc:
         raise ValueError(f"Invalid amount {value!r}") from exc
-    paise = int((dec * 100).to_integral_value())
+    if dec * 100 != int(dec * 100):
+        raise ValueError(f"Amount has fractions of a paise: {value!r}")
+    paise = int(dec * 100)
     if suffix == "dr":
         return abs(paise)
     if suffix == "cr":
@@ -159,21 +171,29 @@ def _resolve_root(parent_name, group_parents, seen=None):
     if seen is None:
         seen = set()
     if not parent_name:
-        return "Other assets"
+        return None
     key = parent_name.casefold().strip()
     if key in TALLY_GROUP_MAP:
         return TALLY_GROUP_MAP[key]
     if key in seen:
-        return "Other assets"
+        raise ValueError(f"Circular Tally group: {parent_name}")
     seen.add(key)
     nxt = group_parents.get(key, "")
-    if nxt:
+    if nxt and nxt.casefold() not in ("primary", "primary group"):
         return _resolve_root(nxt, group_parents, seen)
     # Match against existing Lakeside roots directly.
     for root_name in lb.ROOTS:
         if root_name.casefold() == key:
             return root_name
-    return "Other assets"
+    return None
+
+
+def _decode(raw):
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    if b"\x00" in raw[:8]:
+        return raw.decode("utf-16-be" if raw.startswith(b"\x00") else "utf-16-le")
+    return raw.decode("utf-8-sig")
 
 
 def detect_source_format(source_path):
@@ -198,16 +218,12 @@ def detect_source_format(source_path):
         except zipfile.BadZipFile:
             pass
     raw = path.read_bytes()
-    head = raw.lstrip()[:64]
-    if head.startswith(b"\x00") or ext in (".dat", ".bin", ".exe", ".sqlite", ".db"):
+    if ext in (".dat", ".bin", ".exe", ".sqlite", ".db"):
         raise ValueError(EXPORT_INSTRUCTIONS)
     try:
-        text = raw.decode("utf-8-sig").lstrip()
-    except UnicodeDecodeError:
-        try:
-            text = raw.decode("utf-16").lstrip()
-        except UnicodeDecodeError as exc:
-            raise ValueError(EXPORT_INSTRUCTIONS) from exc
+        text = _decode(raw).lstrip()
+    except UnicodeDecodeError as exc:
+        raise ValueError(EXPORT_INSTRUCTIONS) from exc
     if text.startswith("<"):
         return "tally_xml"
     if text.startswith("{") or text.startswith("["):
@@ -223,11 +239,10 @@ def _inactive_status(cancelled, optional):
 
 
 def _parse_xml(path):
-    raw = path.read_bytes()
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = raw.decode("utf-16")
+    text = _decode(path.read_bytes())
+    if "<!DOCTYPE" in text.upper():
+        raise ValueError("Export XML without a document type declaration.")
+    text = re.sub(r"&#(?:0*4|x0*4);", "", text, flags=re.I)
     # Strip invalid XML control chars occasionally emitted by legacy Tally exports.
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text)
     try:
@@ -235,6 +250,10 @@ def _parse_xml(path):
     except ET.ParseError as exc:
         raise ValueError(f"Invalid TallyPrime XML export: {exc}") from exc
 
+    return _read_tree(root)
+
+
+def _read_tree(root):
     groups = []
     ledgers = []
     cost_centres = []
@@ -245,6 +264,11 @@ def _parse_xml(path):
 
     for elem in root.iter():
         tag = _clean_tag(elem.tag)
+        if (
+            tag in ("LEDGER", "GROUP", "STOCKITEM", "COSTCENTRE", "GODOWN")
+            and not (elem.attrib.get("NAME") or _text(elem, "NAME")).strip()
+        ):
+            raise ValueError(f"Missing name for {tag}. Export masters again.")
         if tag == "GROUP":
             name = (elem.attrib.get("NAME") or _text(elem, "NAME")).strip()
             if name:
@@ -254,6 +278,12 @@ def _parse_xml(path):
             if not name:
                 continue
             parent = _text(elem, "PARENT")
+            if name.casefold() == "profit & loss a/c" and parent.casefold() in (
+                "",
+                "primary",
+                "primary group",
+            ):
+                parent = "Reserves"
             op_raw = _text(elem, "OPENINGBALANCE")
             opening_paise = (
                 _parse_tally_amount_paise(op_raw, invert_sign=True) if op_raw else 0
@@ -309,7 +339,9 @@ def _parse_xml(path):
                 }
             )
         elif tag == "VOUCHER":
-            vtype = (elem.attrib.get("VCHTYPE") or _text(elem, "VOUCHERTYPENAME")).strip()
+            vtype = (
+                elem.attrib.get("VCHTYPE") or _text(elem, "VOUCHERTYPENAME")
+            ).strip()
             vdate_raw = _text(elem, "DATE")
             vnum = (
                 _text(elem, "VOUCHERNUMBER")
@@ -317,10 +349,12 @@ def _parse_xml(path):
                 or _text(elem, "GUID")
                 or f"tally-vch-{len(vouchers) + len(quarantined) + 1}"
             )
-            guid = (_text(elem, "GUID") or elem.attrib.get("REMOTEID") or vnum).strip()
+            guid = (_text(elem, "GUID") or elem.attrib.get("REMOTEID") or "").strip()
             narration = _text(elem, "NARRATION") or f"Migrated {vtype} {vnum}"
             canonical_type = SUPPORTED_VOUCHER_TYPES.get(vtype.casefold())
-            status = _inactive_status(_text(elem, "ISCANCELLED"), _text(elem, "ISOPTIONAL"))
+            status = _inactive_status(
+                _text(elem, "ISCANCELLED"), _text(elem, "ISOPTIONAL")
+            )
             if status or not canonical_type:
                 quarantined.append(
                     {
@@ -329,7 +363,8 @@ def _parse_xml(path):
                         "voucher_type": vtype or "Unknown",
                         "date": vdate_raw,
                         "narration": narration,
-                        "reason": status or f"Unsupported Tally voucher type '{vtype}'.",
+                        "reason": status
+                        or f"Unsupported Tally voucher type '{vtype}'.",
                     }
                 )
                 continue
@@ -354,9 +389,24 @@ def _parse_xml(path):
             bank_dates = []
             inv_lines = []
             try:
-                for sub in elem:
+                entries = list(elem)
+                for item in elem:
+                    if _clean_tag(item.tag) in (
+                        "ALLINVENTORYENTRIES.LIST",
+                        "INVENTORYENTRIES.LIST",
+                    ):
+                        entries.extend(
+                            a
+                            for a in item
+                            if _clean_tag(a.tag) == "ACCOUNTINGALLOCATIONS.LIST"
+                        )
+                for sub in entries:
                     stag = _clean_tag(sub.tag)
-                    if stag in ("ALLLEDGERENTRIES.LIST", "LEDGERENTRIES.LIST"):
+                    if stag in (
+                        "ALLLEDGERENTRIES.LIST",
+                        "LEDGERENTRIES.LIST",
+                        "ACCOUNTINGALLOCATIONS.LIST",
+                    ):
                         lname = _text(sub, "LEDGERNAME")
                         amt_raw = _text(sub, "AMOUNT")
                         if not lname or not amt_raw:
@@ -371,7 +421,11 @@ def _parse_xml(path):
                                 btype = _text(child, "BILLTYPE")
                                 bamt_raw = _text(child, "AMOUNT")
                                 bamt = (
-                                    abs(_parse_tally_amount_paise(bamt_raw, invert_sign=True))
+                                    abs(
+                                        _parse_tally_amount_paise(
+                                            bamt_raw, invert_sign=True
+                                        )
+                                    )
                                     if bamt_raw
                                     else abs(paise)
                                 )
@@ -404,21 +458,30 @@ def _parse_xml(path):
                                         }
                                     )
                             elif ctag == "BANKALLOCATIONS.LIST":
-                                bdt = _text(child, "BANKERSDATE") or _text(child, "INSTRUMENTDATE")
+                                bdt = _text(child, "BANKERSDATE")
                                 if bdt:
                                     try:
                                         bank_dates.append(
                                             {
                                                 "ledger": lname,
                                                 "cleared_date": _parse_tally_date(bdt),
-                                                "instrument": _text(child, "INSTRUMENTNUMBER"),
+                                                "amount_paise": _parse_tally_amount_paise(
+                                                    _text(child, "AMOUNT") or amt_raw
+                                                ),
+                                                "instrument": _text(
+                                                    child, "INSTRUMENTNUMBER"
+                                                ),
                                             }
                                         )
                                     except ValueError:
-                                        pass
-                    elif stag == "ALLINVENTORYENTRIES.LIST":
+                                        bank_dates.append(
+                                            {"ledger": lname, "invalid": bdt}
+                                        )
+                    elif stag in ("ALLINVENTORYENTRIES.LIST", "INVENTORYENTRIES.LIST"):
                         sname = _text(sub, "STOCKITEMNAME")
-                        qty, unit = _parse_tally_qty(_text(sub, "ACTUALQTY") or _text(sub, "BILLEDQTY"))
+                        qty, unit = _parse_tally_qty(
+                            _text(sub, "ACTUALQTY") or _text(sub, "BILLEDQTY")
+                        )
                         amt_raw = _text(sub, "AMOUNT")
                         if sname:
                             inv_lines.append(
@@ -427,7 +490,11 @@ def _parse_xml(path):
                                     "qty": str(abs(qty)),
                                     "unit": unit,
                                     "amount_paise": (
-                                        abs(_parse_tally_amount_paise(amt_raw, invert_sign=True))
+                                        abs(
+                                            _parse_tally_amount_paise(
+                                                amt_raw, invert_sign=True
+                                            )
+                                        )
                                         if amt_raw
                                         else 0
                                     ),
@@ -435,10 +502,16 @@ def _parse_xml(path):
                             )
 
             except ValueError as exc:
-                quarantined.append({
-                    "source_ref": vnum, "guid": guid, "voucher_type": vtype,
-                    "date": vdate, "narration": narration, "reason": str(exc),
-                })
+                quarantined.append(
+                    {
+                        "source_ref": vnum,
+                        "guid": guid,
+                        "voucher_type": vtype,
+                        "date": vdate,
+                        "narration": narration,
+                        "reason": str(exc),
+                    }
+                )
                 continue
 
             total = sum(ln["amount_paise"] for ln in lines)
@@ -472,6 +545,19 @@ def _parse_xml(path):
 
     return {
         "format": "tally_xml",
+        "opening_bills": any(
+            _clean_tag(e.tag) == "BILLALLOCATIONS.LIST"
+            for lg in root.iter()
+            if _clean_tag(lg.tag) == "LEDGER"
+            for e in lg
+        ),
+        "companies": sorted(
+            {
+                (e.text or "").strip()
+                for e in root.iter()
+                if _clean_tag(e.tag) == "SVCURRENTCOMPANY" and (e.text or "").strip()
+            }
+        ),
         "groups": groups,
         "ledgers": ledgers,
         "cost_centres": cost_centres,
@@ -482,25 +568,80 @@ def _parse_xml(path):
     }
 
 
+def _tally_sign(row):
+    value = str(row.get("tally_sign", False)).casefold()
+    if value not in ("true", "false", "yes", "no", "1", "0"):
+        raise ValueError("Expected true or false for tally_sign.")
+    return value in ("true", "yes", "1")
+
+
 def _parse_json(path):
     try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        data = json.loads(_decode(path.read_bytes()), parse_float=str)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"Invalid TallyPrime JSON export: {exc}") from exc
+    # JSON exports with Tally's field names use the XML debit sign.
+    # Reuse the XML validation path instead of guessing signs per voucher.
+    body = data.get("ENVELOPE", data) if isinstance(data, dict) else data
+    normalized = isinstance(body, dict) and set(body) & {
+        "groups",
+        "ledgers",
+        "vouchers",
+        "stock_items",
+        "warehouses",
+        "cost_centres",
+        "godowns",
+    }
+    if isinstance(data, (list, dict)) and not normalized:
+        root = ET.Element("DATA")
+        lists = {
+            "ALLLEDGERENTRIES",
+            "LEDGERENTRIES",
+            "BILLALLOCATIONS",
+            "BANKALLOCATIONS",
+            "COSTCENTREALLOCATIONS",
+            "ALLINVENTORYENTRIES",
+            "INVENTORYENTRIES",
+            "ACCOUNTINGALLOCATIONS",
+        }
+
+        def append(parent, key, obj):
+            if isinstance(obj, list):
+                for child in obj:
+                    append(parent, key, child)
+                return
+            tag = key.upper().lstrip("@")
+            node = ET.SubElement(parent, tag + ".LIST" if tag in lists else tag)
+            if isinstance(obj, dict):
+                for field, value in obj.items():
+                    append(node, field, value)
+            elif obj is not None:
+                node.text = str(obj)
+
+        append(root, "DATA", data)
+        parsed = _read_tree(root)
+        parsed["format"] = "tally_json"
+        return parsed
     if isinstance(data, dict) and "ENVELOPE" in data:
         data = data["ENVELOPE"]
     if not isinstance(data, dict):
-        raise ValueError("Expected a JSON object describing TallyPrime masters and vouchers.")
+        raise ValueError(
+            "Expected a JSON object describing TallyPrime masters and vouchers."
+        )
 
     groups = list(data.get("groups") or [])
     raw_ledgers = list(data.get("ledgers") or [])
     ledgers = []
     for lg in raw_ledgers:
+        if any(k.casefold() in ("openingbalance", "openingvalue") for k in lg):
+            raise ValueError("Unrecognized ledger layout. Export the masters as XML.")
         op_paise = lg.get("opening_paise")
         if op_paise is None:
             op_paise = _parse_tally_amount_paise(
-                lg.get("opening_balance", "0"), invert_sign=bool(lg.get("tally_sign", False))
+                lg.get("opening_balance", "0"), invert_sign=_tally_sign(lg)
             )
+        if not re.fullmatch(r"[+-]?\d+", str(op_paise).strip()):
+            raise ValueError("Expected whole paise for an opening balance.")
         ledgers.append(
             {
                 "name": str(lg["name"]).strip(),
@@ -514,15 +655,19 @@ def _parse_json(path):
         )
 
     cost_centres = [
-        {"name": str(c["name"]).strip(), "parent": str(c.get("parent", "")).strip()}
-        if isinstance(c, dict)
-        else {"name": str(c).strip(), "parent": ""}
+        (
+            {"name": str(c["name"]).strip(), "parent": str(c.get("parent", "")).strip()}
+            if isinstance(c, dict)
+            else {"name": str(c).strip(), "parent": ""}
+        )
         for c in (data.get("cost_centres") or [])
     ]
     warehouses = [
-        {"name": str(w["name"]).strip(), "parent": str(w.get("parent", "")).strip()}
-        if isinstance(w, dict)
-        else {"name": str(w).strip(), "parent": ""}
+        (
+            {"name": str(w["name"]).strip(), "parent": str(w.get("parent", "")).strip()}
+            if isinstance(w, dict)
+            else {"name": str(w).strip(), "parent": ""}
+        )
         for w in (data.get("warehouses") or data.get("godowns") or [])
     ]
     stock_items = []
@@ -542,10 +687,15 @@ def _parse_json(path):
     for idx, v in enumerate(data.get("vouchers") or [], start=1):
         vtype = str(v.get("voucher_type") or v.get("type") or "").strip()
         vnum = str(v.get("ref") or v.get("voucher_number") or f"json-vch-{idx}").strip()
-        guid = str(v.get("guid") or vnum).strip()
-        narration = str(v.get("narration") or v.get("memo") or f"Migrated {vtype} {vnum}").strip()
+        guid = str(v.get("guid") or "").strip()
+        narration = str(
+            v.get("narration") or v.get("memo") or f"Migrated {vtype} {vnum}"
+        ).strip()
         canonical_type = SUPPORTED_VOUCHER_TYPES.get(vtype.casefold())
-        status = _inactive_status(v.get("cancelled", v.get("iscancelled")), v.get("optional", v.get("isoptional")))
+        status = _inactive_status(
+            v.get("cancelled", v.get("iscancelled")),
+            v.get("optional", v.get("isoptional")),
+        )
         if status or not canonical_type:
             quarantined.append(
                 {
@@ -583,17 +733,23 @@ def _parse_json(path):
                     if ln.get("amount") is None or not str(ln["amount"]).strip():
                         raise ValueError("Missing ledger amount.")
                     amt = _parse_tally_amount_paise(
-                        ln["amount"], invert_sign=bool(v.get("tally_sign", False))
+                        ln["amount"], invert_sign=_tally_sign(v)
                     )
                 if not re.fullmatch(r"[+-]?\d+", str(amt).strip()):
                     raise ValueError("Expected a whole number of paise.")
                 if int(amt):
                     lines.append({"ledger": ledger, "amount_paise": int(amt)})
         except ValueError as exc:
-            quarantined.append({
-                "source_ref": vnum, "guid": guid, "voucher_type": vtype,
-                "date": vdate, "narration": narration, "reason": str(exc),
-            })
+            quarantined.append(
+                {
+                    "source_ref": vnum,
+                    "guid": guid,
+                    "voucher_type": vtype,
+                    "date": vdate,
+                    "narration": narration,
+                    "reason": str(exc),
+                }
+            )
             continue
         total = sum(ln["amount_paise"] for ln in lines)
         if len(lines) < 2 or total != 0:
@@ -625,6 +781,7 @@ def _parse_json(path):
 
     return {
         "format": "tally_json",
+        "companies": [data["company"]] if data.get("company") else [],
         "groups": groups,
         "ledgers": ledgers,
         "cost_centres": cost_centres,
@@ -636,12 +793,90 @@ def _parse_json(path):
 
 
 def parse_tally_export(source_path):
-    """Parse a user-exported TallyPrime XML or JSON file."""
-    path = Path(source_path)
-    fmt = detect_source_format(path)
-    if fmt == "tally_xml":
-        return _parse_xml(path)
-    return _parse_json(path)
+    """Combine separate master and transaction files without double posting."""
+    paths = [
+        Path(p)
+        for p in (
+            source_path if isinstance(source_path, (list, tuple)) else [source_path]
+        )
+    ]
+    if not paths:
+        raise ValueError("Select a Tally export.")
+    masters = ("groups", "ledgers", "warehouses", "stock_items", "cost_centres")
+    result = {k: [] for k in (*masters, "vouchers", "quarantined", "files", "warnings")}
+    seen = {k: {} for k in masters}
+    vouchers = {}
+    companies = {}
+    formats = set()
+    for path in paths:
+        fmt = detect_source_format(path)
+        formats.add(fmt)
+        try:
+            data = _parse_xml(path) if fmt == "tally_xml" else _parse_json(path)
+        except (KeyError, TypeError, AttributeError, ValueError) as exc:
+            raise ValueError(f"{path.name}: invalid export. {exc}") from exc
+        if not any(data[k] for k in (*masters, "vouchers", "quarantined")):
+            raise ValueError(
+                f"{path.name}: no supported Tally records found. Export masters and transactions as XML."
+            )
+        result["files"].append(path.name)
+        if data.get("opening_bills"):
+            result["opening_bills"] = True
+        for company in data["companies"]:
+            companies[b.key(company)] = company
+        if len(companies) > 1:
+            raise ValueError(
+                "Files identify different companies. Select one company per migration."
+            )
+        for kind in masters:
+            for row in data[kind]:
+                if not isinstance(row, dict) or not row.get("name"):
+                    raise ValueError(f"{path.name}: missing name in {kind}.")
+                key = b.key(row["name"])
+                if key in seen[kind]:
+                    if seen[kind][key] != row:
+                        raise ValueError(
+                            f"Conflicting {kind} records for {key}. Select one consistent export."
+                        )
+                    continue
+                seen[kind][key] = row
+                result[kind].append(row)
+        result["quarantined"].extend(data["quarantined"])
+        for v in data["vouchers"]:
+            identity = (
+                ("guid", v["guid"].casefold())
+                if v["guid"]
+                else ("ref", v["date"], v["voucher_type"], b.key(v["ref"]))
+            )
+            if identity in vouchers:
+                if vouchers[identity] != v or not v["guid"]:
+                    raise ValueError(
+                        f"Conflicting or ambiguous duplicate voucher {v['ref']}. Check overlapping exports."
+                    )
+                result["warnings"].append(f"{v['ref']}: repeated GUID imported once.")
+                continue
+            if len({b.key(line["ledger"]) for line in v["lines"]}) < 2:
+                result["quarantined"].append(
+                    {
+                        "source_ref": v["ref"],
+                        "guid": v["guid"],
+                        "reason": "Needs two different ledgers.",
+                    }
+                )
+                continue
+            vouchers[identity] = v
+            result["vouchers"].append(v)
+    for row in result["quarantined"]:
+        if row.get("guid") and ("guid", row["guid"].casefold()) in vouchers:
+            raise ValueError(
+                f"Conflicting active and excluded versions of {row['source_ref']}."
+            )
+    result["company"] = next(iter(companies.values()), "")
+    result["format"] = fmt if len(formats) == 1 else "tally_mixed"
+    result["fingerprint"] = hashlib.sha256(
+        json.dumps(result, sort_keys=True).encode()
+    ).hexdigest()
+    return result
 
 
 def _compute_source_balances(parsed, mode):
@@ -660,7 +895,10 @@ def preview_tally_migration(source_path, mode="full_history"):
     """Return a dry-run preview and source balance summary without writing any company file."""
     if mode not in ("opening_only", "full_history"):
         raise ValueError("Migration mode must be 'opening_only' or 'full_history'.")
-    parsed = parse_tally_export(source_path)
+    return _preview(parse_tally_export(source_path), mode)
+
+
+def _preview(parsed, mode):
     group_parents = {
         g["name"].casefold().strip(): g.get("parent", "") for g in parsed["groups"]
     }
@@ -675,16 +913,61 @@ def preview_tally_migration(source_path, mode="full_history"):
         for name, paise in tb.items()
         if ledger_roots.get(name) in ("Bank accounts", "Cash in hand")
     }
-    warnings = []
-    if opening_sum != 0:
+    warnings = list(parsed["warnings"])
+    blockers = []
+    if parsed.get("opening_bills"):
         warnings.append(
-            f"Opening balances differ by ₹{b.rupees(opening_sum)}; difference will be posted to Opening Balance Suspense."
+            "Opening party balances are grouped per ledger. Reconcile individual opening bills separately."
         )
-    if parsed["quarantined"]:
+    for group in parsed["groups"]:
+        if not _resolve_root(group["name"], group_parents):
+            warnings.append(
+                f"Unmapped group {group['name']} omitted. Check parent groups."
+            )
+    use_defaults = (
+        not parsed["ledgers"]
+        and mode == "full_history"
+        and parsed["vouchers"]
+        and set(tb) <= {b.key(n) for n in lb.DEFAULTS}
+    )
+    if use_defaults:
+        warnings.append(
+            "No ledger export. Using built-in groups with zero openings. Confirm the opening balances."
+        )
+    missing = sorted(set(tb) - set(ledger_roots)) if not use_defaults else []
+    if missing:
+        blockers.append("Include ledger masters for " + ", ".join(missing))
+    for lg in parsed["ledgers"]:
+        if not ledger_roots[b.key(lg["name"])]:
+            blockers.append(
+                f"Unknown group for {lg['name']}: {lg['parent'] or '(empty)'}. Include group masters."
+            )
+    if not parsed["ledgers"] and not use_defaults:
+        blockers.append("Select the ledger masters export.")
+    if mode == "full_history" and not parsed["vouchers"]:
+        blockers.append("Include transactions or select opening_only.")
+    if parsed["stock_items"] or any(
+        v["inventory_lines"] or v["cost_centres"] for v in parsed["vouchers"]
+    ):
+        warnings.append(
+            "Financial postings only. Review stock and cost allocations separately. Stock metadata does not update on-hand quantities."
+        )
+    if len(parsed["files"]) > 1:
+        warnings.append("Confirm all files cover the same company and opening period.")
+    if opening_sum != 0:
+        blockers.append(
+            f"Opening balances differ by ₹{b.rupees(opening_sum)}; correct the masters before migrating."
+        )
+    if parsed["quarantined"] and mode == "full_history":
         warnings.append(
             f"{len(parsed['quarantined'])} voucher(s) quarantined for manual review."
         )
     return {
+        "blockers": blockers,
+        "fingerprint": parsed["fingerprint"],
+        "files": parsed["files"],
+        "company": parsed["company"],
+        "first_date": min((v["date"] for v in parsed["vouchers"]), default=""),
         "source_format": parsed["format"],
         "mode": mode,
         "counts": {
@@ -709,9 +992,9 @@ def _ensure_group(db, name, parent, group_parents):
     for existing in db.execute("SELECT name FROM account_groups").fetchall():
         if existing[0].casefold() == clean.casefold():
             return existing[0]
-    root = _resolve_root(parent or name, group_parents)
+    root = _resolve_root(name, group_parents)
     if root not in lb.ROOTS:
-        root = "Other assets"
+        return None
     cat = lb.ROOTS[root]
     db.execute(
         "INSERT OR IGNORE INTO account_groups(name, parent, category) VALUES(?,?,?)",
@@ -728,6 +1011,7 @@ def execute_tally_migration(
     *,
     mode="full_history",
     actor="Local owner",
+    expected_fingerprint=None,
 ):
     """Execute guided TallyPrime XML/JSON migration into a fresh Lakeside company file.
 
@@ -736,38 +1020,59 @@ def execute_tally_migration(
     """
     if mode not in ("opening_only", "full_history"):
         raise ValueError("Migration mode must be 'opening_only' or 'full_history'.")
-    target = Path(target_path).resolve()
-    if target.exists():
+    target = Path(target_path).absolute()
+    if target.exists() or target.is_symlink():
         raise FileExistsError(
             f"Destination already exists: {target}. Choose a new company filename."
         )
     start_iso = b.iso(start_date)
     parsed = parse_tally_export(source_path)
+    preview = _preview(parsed, mode)
+    if (
+        expected_fingerprint is not None
+        and parsed["fingerprint"] != expected_fingerprint
+    ):
+        raise ValueError("Source changed after preview. Review the files again.")
+
+    if preview["blockers"]:
+        raise ValueError("\n".join(preview["blockers"]))
+    warnings = preview["warnings"]
+    source_name = ", ".join(parsed["files"])
     group_parents = {
         g["name"].casefold().strip(): g.get("parent", "") for g in parsed["groups"]
     }
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".tally_mig_", suffix=".lakeside", dir=target.parent)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".tally_mig_", suffix=".lakeside", dir=target.parent
+    )
     os.close(fd)
     tmp_path = Path(tmp_name)
     tmp_path.unlink(missing_ok=True)
 
     try:
-        lb.setup(tmp_path, b.label(company_name), start_iso)
+        b.create(tmp_path, b.label(company_name), start_iso)
         bill_seq_map = {}  # (ledger_key, bill_ref) -> seq
         imported_vouchers = 0
         imported_masters = 0
         max_day = start_iso
         pending_allocs = []
+        changes = []
 
         with b.transaction(tmp_path, True) as db:
+            lb.prepare(db)
             op.ensure_table(db)
+            if not parsed["ledgers"]:
+                for name, group in lb.DEFAULTS.items():
+                    lb.insert_account(db, name, group)
+                    imported_masters += 1
 
             # 1. Groups
             group_name_map = {}
             for g in parsed["groups"]:
-                mapped = _ensure_group(db, g["name"], g.get("parent", ""), group_parents)
+                mapped = _ensure_group(
+                    db, g["name"], g.get("parent", ""), group_parents
+                )
                 group_name_map[g["name"].casefold().strip()] = mapped
 
             # 2. Ledgers + party addresses
@@ -779,11 +1084,15 @@ def execute_tally_migration(
                 root = _resolve_root(parent_raw, group_parents)
                 ledger_roots[lkey] = root
                 grp = group_name_map.get(parent_raw.casefold().strip(), root)
-                if not db.execute("SELECT 1 FROM accounts WHERE code=?", (lkey,)).fetchone():
+                if not db.execute(
+                    "SELECT 1 FROM accounts WHERE code=?", (lkey,)
+                ).fetchone():
                     lb.insert_account(db, lname, grp)
                     imported_masters += 1
                 if lg.get("address") or lg.get("gstin"):
-                    state_code = lg["gstin"][:2] if len(lg.get("gstin", "")) >= 2 else ""
+                    state_code = (
+                        lg["gstin"][:2] if len(lg.get("gstin", "")) >= 2 else ""
+                    )
                     db.execute(
                         """INSERT OR IGNORE INTO party_addresses
                            (account_code, label, kind, address, state_code, gstin, is_default)
@@ -798,6 +1107,8 @@ def execute_tally_migration(
                         ),
                     )
 
+            if not parsed["ledgers"]:
+                ledger_roots.update({b.key(n): g for n, g in lb.DEFAULTS.items()})
             # 3. Cost centres (stored as operations records for reporting parity)
             for cc in parsed["cost_centres"]:
                 cc_ref = cc["name"]
@@ -850,13 +1161,6 @@ def execute_tally_migration(
                 if lg["opening_paise"] != 0
             ]
             if opening_lines:
-                diff = sum(v for _, v in opening_lines)
-                if diff != 0:
-                    suspense_name = "Opening Balance Suspense"
-                    skey = b.key(suspense_name)
-                    if not db.execute("SELECT 1 FROM accounts WHERE code=?", (skey,)).fetchone():
-                        lb.insert_account(db, suspense_name, "Other liabilities")
-                    opening_lines.append((skey, -diff))
                 op_seq = b._record(
                     db,
                     "TALLY-OPENING",
@@ -868,7 +1172,9 @@ def execute_tally_migration(
 
             # 6. Historical vouchers (when mode == "full_history")
             if mode == "full_history":
-                ordered = sorted(parsed["vouchers"], key=lambda v: (v["date"], v["ref"]))
+                ordered = sorted(
+                    parsed["vouchers"], key=lambda v: (v["date"], v["ref"])
+                )
                 used_refs = {"tally-opening"}
                 for v in ordered:
                     vday = v["date"]
@@ -883,15 +1189,30 @@ def execute_tally_migration(
                     while b.key(ref) in used_refs:
                         counter += 1
                         suffix = f"-{counter}"
-                        ref = v["ref"][:256 - len(suffix)] + suffix
+                        ref = v["ref"][: 256 - len(suffix)] + suffix
                     used_refs.add(b.key(ref))
                     lines = []
                     for ln in v["lines"]:
                         lkey = b.key(ln["ledger"])
-                        if not db.execute("SELECT 1 FROM accounts WHERE code=?", (lkey,)).fetchone():
-                            lb.insert_account(db, ln["ledger"], "Other assets")
+                        if not db.execute(
+                            "SELECT 1 FROM accounts WHERE code=?", (lkey,)
+                        ).fetchone():
+                            raise ValueError(f"Missing ledger master: {lkey}")
                         lines.append((lkey, ln["amount_paise"]))
-                    seq = b._record(db, ref, vday, v["narration"], lines)
+                    memo = " ".join(v["narration"].split())
+                    if len(memo) > 256:
+                        warnings.append(
+                            f"{ref}: original narration retained in migration report."
+                        )
+                    seq = b._record(db, ref, vday, memo[:256], lines)
+                    if ref != v["ref"] or memo != v["narration"] or len(memo) > 256:
+                        changes.append(
+                            dict(
+                                source=v["ref"],
+                                destination=ref,
+                                narration=v["narration"],
+                            )
+                        )
                     db.execute(
                         "INSERT INTO voucher_kind VALUES(?,?)", (seq, v["voucher_type"])
                     )
@@ -903,47 +1224,84 @@ def execute_tally_migration(
                         bref = b.key(bill["bill_ref"])
                         btype = str(bill.get("bill_type", "")).casefold()
                         amt_paise = int(bill.get("amount_paise", 0))
-                        if btype in ("new ref", "new", "opening") or (blkey, bref) not in bill_seq_map:
-                            bill_seq_map[(blkey, bref)] = seq
-                        elif btype in ("agst ref", "against", "agst") and amt_paise > 0:
-                            bill_seq = bill_seq_map.get((blkey, bref))
-                            if bill_seq and bill_seq != seq:
-                                pending_allocs.append(
-                                    (blkey, bill_seq, seq, amt_paise, vday)
+                        if btype in ("new ref", "new", "opening"):
+                            key = blkey, bref
+                            if key in bill_seq_map:
+                                warnings.append(
+                                    f"{blkey}: ambiguous bill {bref}. Review manually."
                                 )
-
-                    # Record bank clearance metadata if present
-                    for binfo in v.get("bank_dates") or []:
-                        if binfo.get("cleared_date"):
-                            op.record(
-                                db,
-                                "Bank clear",
-                                f"mig-{seq}-{b.key(binfo['ledger'])}",
-                                binfo["cleared_date"],
-                                ledger=b.key(binfo["ledger"]),
-                                voucher_seq=seq,
-                                instrument=binfo.get("instrument", ""),
-                                source="tally_migration",
+                                bill_seq_map[key] = None
+                            else:
+                                bill_seq_map[key] = seq
+                        elif btype in ("agst ref", "against", "agst"):
+                            pending_allocs.append((blkey, bref, seq, amt_paise, ref))
+                        else:
+                            warnings.append(
+                                f"{ref}: review {btype} bill {bref} manually."
                             )
 
-            # 7. Apply matched bill allocations best-effort
+                    # Only mark a whole movement cleared when a single bank
+                    # allocation covers it. An instrument date is not clearance.
+                    banks = defaultdict(list)
+                    for info in v["bank_dates"]:
+                        banks[b.key(info["ledger"])].append(info)
+                    for index, (bank, entries) in enumerate(banks.items()):
+                        info = entries[0]
+                        dt = info.get("cleared_date")
+                        total = sum(n for key, n in lines if key == bank)
+                        if (
+                            len(entries) != 1
+                            or not dt
+                            or b.iso(dt) < vday
+                            or ledger_roots.get(bank) != "Bank accounts"
+                            or not total
+                            or abs(info.get("amount_paise", total)) != abs(total)
+                        ):
+                            warnings.append(
+                                f"{ref}: check bank clearance for {bank}. Left uncleared."
+                            )
+                            continue
+                        db.execute(
+                            "INSERT INTO cleared VALUES(?,?,?,?)",
+                            (bank, seq, dt, f"tally-{seq}"),
+                        )
+                        op.record(
+                            db,
+                            "Bank clear",
+                            f"mig-{seq}-{index}",
+                            dt,
+                            ledger=bank,
+                            voucher_seq=seq,
+                            instrument=info.get("instrument", ""),
+                            source="tally_migration",
+                        )
+
+            # Resolve after posting so a same-day receipt can precede the bill.
             applied_allocs = 0
-            for blkey, bill_seq, pay_seq, amt_paise, vday in pending_allocs:
-                try:
-                    if amt_paise > 0:
-                        open_rows = ctl.outstanding(db, "9999-12-31")
-                        left = open_rows.get((blkey, bill_seq))
-                        right = open_rows.get((blkey, pay_seq))
-                        if left and right and left[4] == "Bill" and right[4] == "Credit":
-                            cap = min(amt_paise, left[-1], right[-1])
-                            if cap > 0:
-                                db.execute(
-                                    "INSERT INTO allocations(code,bill,payment,amount,day,undo) VALUES(?,?,?,?,?,NULL)",
-                                    (blkey, bill_seq, pay_seq, cap, max(vday, left[3], right[3])),
-                                )
-                                applied_allocs += 1
-                except ValueError:
-                    pass
+            open_rows = ctl.outstanding(db, "9999-12-31")
+            remaining = {k: r[-1] for k, r in open_rows.items()}
+            for code, bref, pay_seq, amount, pay_ref in pending_allocs:
+                bill_seq = bill_seq_map.get((code, bref))
+                bill, pay = (code, bill_seq), (code, pay_seq)
+                left, right = open_rows.get(bill), open_rows.get(pay)
+                if not (
+                    left
+                    and right
+                    and left[4] == "Bill"
+                    and right[4] == "Credit"
+                    and 0 < amount <= min(remaining[bill], remaining[pay])
+                ):
+                    warnings.append(
+                        f"{pay_ref}: review unmatched allocation to {bref} for {code} (INR {b.rupees(amount)})."
+                    )
+                    continue
+                db.execute(
+                    "INSERT INTO allocations(code,bill,payment,amount,day,undo) VALUES(?,?,?,?,?,NULL)",
+                    (code, bill_seq, pay_seq, amount, max(left[3], right[3])),
+                )
+                remaining[bill] -= amount
+                remaining[pay] -= amount
+                applied_allocs += 1
 
             # 8. Build Source-vs-Destination Comparison & Discrepancy Report
             source_tb = _compute_source_balances(parsed, mode)
@@ -973,12 +1331,22 @@ def execute_tally_migration(
                     }
 
             open_bills = ctl.outstanding(db, max_day)
+            if discrepancies:
+                raise ValueError("Ledger comparison failed. No destination written.")
             report = {
+                "changes": changes,
+                "warnings": warnings,
+                "files": parsed["files"],
+                "fingerprint": parsed["fingerprint"],
+                "source_trial_balance": source_tb,
+                "destination_trial_balance": dict(dest_tb),
                 "source_format": parsed["format"],
                 "mode": mode,
                 "counts": {
                     "source_ledgers": len(parsed["ledgers"]),
-                    "source_vouchers": len(parsed["vouchers"]) if mode == "full_history" else 0,
+                    "source_vouchers": (
+                        len(parsed["vouchers"]) if mode == "full_history" else 0
+                    ),
                     "imported_masters": imported_masters,
                     "imported_vouchers": imported_vouchers,
                     "applied_allocations": applied_allocs,
@@ -994,7 +1362,7 @@ def execute_tally_migration(
                 "trial_balance_match": not discrepancies,
             }
 
-            status = "Completed with discrepancies" if discrepancies else "Completed"
+            status = "Review required" if warnings else "Completed"
             db.execute(
                 """INSERT INTO migration_runs(
                     source_format, mode, source_file, status,
@@ -1004,7 +1372,7 @@ def execute_tally_migration(
                 (
                     parsed["format"],
                     mode,
-                    Path(source_path).name,
+                    source_name,
                     status,
                     imported_masters,
                     imported_vouchers,
@@ -1017,11 +1385,20 @@ def execute_tally_migration(
             ctl.audit(
                 db,
                 "Tally migration",
-                f"{Path(source_path).name} · {mode} · {imported_vouchers} vouchers · {len(parsed['quarantined'])} quarantined",
+                f"{source_name} · {mode} · {imported_vouchers} vouchers · {len(parsed['quarantined'])} quarantined",
             )
 
         ctl.verify(tmp_path)
-        os.replace(tmp_path, target)
+        # Publish without replacing a file created during a long migration.
+        try:
+            os.link(tmp_path, target)
+        except FileExistsError:
+            raise
+        except OSError as exc:
+            raise OSError(
+                "Cannot safely publish to this folder. Choose a local disk supporting hard links."
+            ) from exc
+        tmp_path.unlink()
         try:
             os.chmod(target, 0o600)
         except OSError:
@@ -1030,7 +1407,11 @@ def execute_tally_migration(
         report["status"] = status
         return report
     except Exception:
-        for leftover in (tmp_path, Path(str(tmp_path) + "-wal"), Path(str(tmp_path) + "-shm")):
+        for leftover in (
+            tmp_path,
+            Path(str(tmp_path) + "-wal"),
+            Path(str(tmp_path) + "-shm"),
+        ):
             leftover.unlink(missing_ok=True)
         raise
 

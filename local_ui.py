@@ -115,9 +115,7 @@ class BooksView(Operations, Documents, Trade, BookTools, tk.Frame):
         button(controls, "Sample company…", lambda: checked(self.root, self.create_sample)).pack(
             side="left", padx=(10, 0)
         )
-        label(
-            panel, "Already using TallyPrime? Use Tally Connect for imports.", 13, MUTED
-        ).pack(anchor="w")
+        button(panel, "Migrate from TallyPrime…", lambda: checked(self.root, self.tally_migration_view)).pack(anchor="w")
 
     def create(self):
         d = dialog(self.root, "Create company", 575, 360)

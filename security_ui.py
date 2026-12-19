@@ -11,7 +11,7 @@ import performance_tools as perf
 import security_ops as sec
 import tally_migration as tm
 from trade_ui import form, grid
-from widgets import button, frame
+from widgets import button, frame, report
 
 
 def _bar(win):
@@ -23,6 +23,7 @@ def _bar(win):
 
 
 class SecurityView:
+
     def tally_migration_view(self):
         from local_ui import checked
 
@@ -55,81 +56,129 @@ class SecurityView:
                 "Status",
             ],
             rows,
+            lambda win, i: report(
+                win,
+                "Migration report",
+                json.dumps(runs[i]["report"], indent=2, ensure_ascii=False),
+            ),
+            "View report",
         )
         bar = _bar(d)
 
-        def preview_export():
-            src = filedialog.askopenfilename(
+        def preview_export(mode):
+            src = filedialog.askopenfilenames(
                 parent=d,
-                title="Select TallyPrime XML or JSON export",
+                title="Select masters and transactions for one Tally company",
                 filetypes=[("Tally XML/JSON", "*.xml *.json"), ("All files", "*.*")],
             )
             if not src:
                 return
-            pv = tm.preview_tally_migration(src, mode="full_history")
+            pv = tm.preview_tally_migration(src, mode)
             c = pv["counts"]
-            msg = (
-                f"Format: {pv['source_format']}\n"
-                f"Groups: {c['groups']} · Ledgers: {c['ledgers']} · Cost centres: {c['cost_centres']}\n"
-                f"Warehouses: {c['warehouses']} · Stock items: {c['stock_items']}\n"
-                f"Ready vouchers: {c['ready_vouchers']} · Quarantined: {c['quarantined_vouchers']}\n"
-                f"Opening diff: ₹{b.rupees(pv['opening_difference_paise'])}"
-            )
+            summary = [
+                (
+                    "Full history"
+                    if mode == "full_history"
+                    else "Opening balances only • transactions excluded"
+                ),
+                ", ".join(pv["files"]),
+                f"{c['groups']} groups   ·   {c['ledgers']} ledgers   ·   {c['ready_vouchers']} ready vouchers",
+                f"{c['warehouses']} warehouses   ·   {c['stock_items']} stock items   ·   {c['cost_centres']} cost centres",
+                "Compare the figures with your Tally trial balance before switching.",
+            ]
+            if pv["blockers"]:
+                summary.extend(
+                    [
+                        "",
+                        "Correct these issues and select the files again",
+                        *pv["blockers"],
+                    ]
+                )
             if pv["warnings"]:
-                msg += "\n\nWarnings:\n- " + "\n- ".join(pv["warnings"])
-            messagebox.showinfo("Migration preview", msg, parent=d)
-
-        def run_import():
-            src = filedialog.askopenfilename(
-                parent=d,
-                title="Select TallyPrime XML or JSON export",
-                filetypes=[("Tally XML/JSON", "*.xml *.json"), ("All files", "*.*")],
+                summary.extend(["", "Review before continuing", *pv["warnings"]])
+            if pv["quarantined"]:
+                summary.extend(
+                    ["", "Excluded vouchers"]
+                    + [f"{v['source_ref']}    {v['reason']}" for v in pv["quarantined"]]
+                )
+            summary.extend(
+                ["", "Accepted ledger balances in INR"]
+                + [
+                    f"{name}    {b.rupees(abs(value))} {'Dr' if value>=0 else 'Cr'}"
+                    for name, value in sorted(pv["source_trial_balance"].items())
+                ]
             )
-            if not src:
-                return
-            target = filedialog.asksaveasfilename(
-                parent=d,
-                title="Save new Lakeside company",
-                defaultextension=".lakeside",
-                filetypes=[("Lakeside company", "*.lakeside")],
-            )
-            if not target:
+            review = report(d, "Review Tally migration", "\n".join(summary))
+            if pv["blockers"]:
                 return
 
-            def commit(company_name, start_date, mode):
+            def commit(company_name, start_date):
+                if pv["warnings"] and not messagebox.askyesno(
+                    "Confirm migration",
+                    "Have you reviewed the warnings? Only accepted records will be included.",
+                    parent=review,
+                    default="no",
+                ):
+                    return False
+                target = filedialog.asksaveasfilename(
+                    parent=review,
+                    title="Save new Lakeside company",
+                    defaultextension=".lakeside",
+                    filetypes=[("Lakeside company", "*.lakeside")],
+                )
+                if not target:
+                    return False
                 rep = tm.execute_tally_migration(
-                    src, target, company_name, start_date, mode=mode
+                    src,
+                    target,
+                    company_name,
+                    start_date,
+                    mode=mode,
+                    expected_fingerprint=pv["fingerprint"],
                 )
                 d.destroy()
-                messagebox.showinfo(
-                    "Migration complete",
-                    f"Status: {rep['status']}\n"
-                    f"Imported vouchers: {rep['counts']['imported_vouchers']}\n"
-                    f"Quarantined: {rep['counts']['quarantined_vouchers']}\n"
-                    f"Discrepancies: {len(rep['discrepancies'])}\n"
-                    f"Saved to: {rep['target_path']}",
-                    parent=self.root,
+                report(
+                    self.root,
+                    "Migration • " + rep["status"],
+                    f"Saved to {target}\n{rep['counts']['imported_vouchers']} vouchers imported. "
+                    f"{rep['counts']['quarantined_vouchers']} excluded.\n"
+                    "Accepted ledger balances verified. Compare open bills, stock and tax reports with Tally before switching.\n\n"
+                    + "\n".join(rep["warnings"]),
                 )
 
-            form(
-                d,
-                "Migrate Tally export",
-                "Creates a brand-new verified Lakeside company file and computes a Trial Balance discrepancy report.",
-                [
-                    ("Company name", ""),
-                    ("Start date (YYYY-MM-DD)", "2025-04-01"),
-                    ("Mode (full_history/opening_only)", "full_history"),
-                ],
-                commit,
-                "Migrate",
+            def configure():
+                import local_books
+                from datetime import date
+
+                start = local_books.year(
+                    date.fromisoformat(pv["first_date"]) if pv["first_date"] else None
+                )[0]
+                form(
+                    review,
+                    "New company",
+                    "Confirm the date your exported opening balances apply to. The new file is unencrypted.",
+                    [
+                        ("Company name", pv["company"]),
+                        ("Books begin (YYYY-MM-DD)", start),
+                    ],
+                    commit,
+                    "Save as…",
+                )
+
+            button(_bar(review), "Continue to new company…", configure, True).pack(
+                side="left"
             )
 
-        button(bar, "Preview XML/JSON…", lambda: checked(d, preview_export), True).pack(
-            side="left", padx=(0, 6)
-        )
-        button(bar, "Migrate to new company…", lambda: checked(d, run_import)).pack(
-            side="left", padx=(0, 6)
-        )
+        for caption, mode in (
+            ("Review masters and transactions…", "full_history"),
+            ("Review openings only…", "opening_only"),
+        ):
+            button(
+                bar,
+                caption,
+                lambda m=mode: checked(d, lambda: preview_export(m)),
+                mode == "full_history",
+            ).pack(side="left", padx=(0, 8))
 
     def security_ops_view(self):
         from local_ui import checked

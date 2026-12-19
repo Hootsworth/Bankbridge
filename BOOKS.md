@@ -1,4 +1,4 @@
-# Lakeside Books 6.9.0
+# Lakeside Books 6.9.1
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
 
@@ -335,3 +335,15 @@ Choose Books → Operations → Inventory. Stock reports run through the selecte
 **5.5 · Availability**. Reserve against a customer and location. Supply the reservation ID on sale or release it separately. Free units exclude reservations, expired lots, quarantine, transit, consignment and customer-owned property. Shortfall includes remaining open production inputs and the reorder level. Transfer goods to transit or consignment with a named holder. Return to available stock before sale. Record customer-owned stock using Custody in and Custody out. It has no book value.
 
 **5.6 · Production**. Create all input and output SKUs first. Under Production choose Bill of materials. For example, enter flour=5,sugar=2 and planned yield 10. Start an order for one or more batches. Consume the required quantities by lot. Each issue transfers cost to WIP. Overhead debits WIP against Conversion payable. Use separate recovery SKUs for scrap or by-products at an entered value up to current WIP. Finish once with the actual positive output quantity. All recipe inputs must have been issued. The remaining WIP moves to finished goods. Production shows planned and actual yield, remaining WIP and recoveries. There is no partial finish, complete write-off, order cancellation or recursive planning.
+
+
+## TallyPrime migration
+
+1. Keep a backup and export masters and all vouchers from one TallyPrime company for the same period. Use XML for the widest coverage. Save both files together. Binary backups cannot be read directly.
+2. From the Books start screen, choose **Migrate from TallyPrime**. Select both files together for full history, or select masters alone for openings only. Never mix companies. Some exports omit company identity.
+3. Compare the preview to Tally. Resolve missing ledgers, unknown ledger groups, conflicting voucher IDs and unbalanced openings in the source. Review every excluded voucher. Equal ledger balances cover accepted postings only. If a voucher is missing from the export, the comparison cannot detect it.
+4. Confirm the company and opening date, then save to a new filename on a local disk with hard-link support. Working files are unencrypted. Reopen the company and use the migration history to inspect the report. Check the trial balance, bank reconciliation, open bills, stock, tax and payroll against Tally before switching.
+
+Supported inputs include Tally XML, JSON with equivalent ledger and voucher field names, and normalized JSON with ledgers and vouchers containing lines. Normalized amounts are debit-positive unless tally_sign is true. Integer amount_paise and opening_paise are always debit-positive. Native amounts are debit-negative. If parsing fails, export XML.
+
+The migration covers financial journals. Stock metadata does not reconstruct inventory movements, cost allocations or valuation. Opening bills are grouped by ledger. Check unmatched settlements manually. A bank instrument date alone does not mark a movement cleared. Tax returns and payroll registers require separate verification. If a previous migration is incomplete, repeat it to a fresh file and reconcile later edits independently.
