@@ -212,6 +212,11 @@ def reverse(path, original, ref, day, reason):
         ]
         import operations
 
+        if any(r["invoice"] == original for r in operations.events(db, "Withholding")):
+            raise ValueError(
+                "This voucher contributes to a TDS/TCS threshold. Review linked entries in Tax centre before any correction. Direct reversal is blocked."
+            )
+
         if operations.managed(db, seq):
             raise ValueError(
                 "Use the linked workflow for adjustments. A standalone reversal would leave its register out of balance."

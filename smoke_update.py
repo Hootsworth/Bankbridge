@@ -22,7 +22,11 @@ with tempfile.TemporaryDirectory() as home, patch.dict(
 # 3.6 was the first installed updater. Exercise it against this exact archive.
 import importlib.util
 
-for source, expected in [("previous", "3.6.0"), ("from39", "3.9.0")]:
+for source, expected in [
+    ("previous", "3.6.0"),
+    ("from39", "3.9.0"),
+    ("from46", "4.6.0"),
+]:
     spec = importlib.util.spec_from_file_location(
         "previous_updater", source + "/updates.py"
     )

@@ -1,4 +1,4 @@
-# Lakeside Books 4.6
+# Lakeside Books 4.9
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
 
@@ -146,7 +146,7 @@ New documents and invoices issued in the Trade & banking invoice form retain the
 
 ## Operations · 4.0–4.6
 
-Back up the working file first. Use 4.6 on every computer opening that file. Earlier versions cannot enforce the new register checks. All features below work in the local book only. The selected reporting dates drive project results, forecasts and asset reports. Shift, FX and GST registers include all dates. Choose Activity for the inputs behind each movement. Work through a sample before using live records.
+Back up the working file first. Use 4.9 on every computer opening that file. Earlier versions cannot enforce the new register checks. All features below work in the local book only. The selected reporting dates drive project results, forecasts and asset reports. Shift, FX and GST registers include all dates. Choose Activity for the inputs behind each movement. Work through a sample before using live records.
 
 ### 4.0 · Counter sales
 
@@ -179,3 +179,45 @@ These are local outward-supply accounting prototypes. An Owner records a supplie
 Supported examples include simple same-state or interstate pricing, percentage cess, outward reverse charge, exempt and nil supplies, local composition, exports and qualifying SEZ supplies without payment, taxable advances and linked taxable credit or debit notes. The calculator rounds to paise. For a local odd paise split the remainder goes to the state or UT component. Apply advance uses the entire receipt against an open matching taxable invoice under the same rule, releasing its advance liability and provisional tax. Enter evidence references for export and SEZ worksheets.
 
 These are not statutory invoices, filing utilities or eligibility decisions. Special tax timing, specific-unit cess, changing registration schemes, partial advance applications, composition liability calculations and paid-tax export routes need separate review. Have a qualified accountant validate rates and results before using them. Reference material includes the [GST rules on inclusive values](https://cbic-gst.gov.in/pdf/01012022-CGST-Rules-2017-amended_Part-A.pdf#page=34), [IGST Act](https://www.indiacode.nic.in/bitstream/123456789/2251/4/a2017-13.pdf#page=14) and [CGST Act](https://upload.indiacode.nic.in/showfile?actid=AC_CEN_2_2_00042_201712_1517807328102&filename=a2017-12.pdf&type=actfile#page=44). Check applicable amendments for each period.
+
+## Tax centre
+
+Open **Books → Operations → Tax centre**. Switch tasks with the menu at the top left. Use a backup copy and have your accountant check classifications and amounts. Protect company files, CSV exports and JSON bundles. They can contain PANs, GSTINs and commercial data in plain text. No tax records leave the computer through a portal connection.
+
+### 4.7 · GST returns
+
+Add a registration under GST worksheets. Select a month and use Import CSV for each source. Convert exports to this exact UTF-8 layout first. Each file replaces one complete source for one GSTIN and reporting month. Keep the originals. Import history identifies each revision. Review all listed issues before retrying. A rejected file changes nothing.
+
+```csv
+GSTIN,Period,Source,Date,Reference,PartyGSTIN,Base,CGST,SGST,IGST,Cess
+27AAPFU0939F1ZV,2026-04,GSTR-1,01/04/2026,S-001,,1000,90,90,0,0
+```
+
+Use one row per document with signed INR values, zeroes for unused components, no thousands separators and up to two decimal places. Use SGST for state or UT tax. Combine item lines. References ignore case and leading/trailing spaces. Use a distinct reference for each outward document. Maximum 16 MB and 50,000 data lines.
+
+- **GSTR-1** compares with GST worksheets, including signed notes and advance applications. Other sales journals are outside the comparison. **GSTR-1A** replaces same-reference values for this period or adds a document. Supply the revised amounts in full. Renumbering and prior-period amendments require manual review.
+- **GSTR-3B** accepts one outward total per month. Use TOTAL as reference, a date within the month and blank PartyGSTIN. The draft uses the outward worksheet components only. It excludes input credits, other return tables and payment computations.
+- **Purchases**, **GSTR-2B** and **IMS** require PartyGSTIN for each supplier. Purchases is a separately prepared register. Open a row to see date, party and component differences. Owners can record local decisions with reasons. Replacing an inward source requires fresh review. No IMS action or credit claim is sent.
+- Annual covers April to March. A dash means missing data. Variances subtract the portal amount from books for comparable months. Check the month counts before using totals.
+
+See [GST portal guidance on 1A](https://tutorial.gst.gov.in/userguide/returns/FAQs_Creation_of_Outward_Supplies_Return_in_GSTR-1A.htm) and [IMS](https://tutorial.gst.gov.in/downloads/news/final_faqs_on_ims_22_09_2024.pdf).
+
+### 4.8 · E-documents
+
+Select a saved GST worksheet. Give the request a unique ID. For road transport enter the vehicle without spaces, whole kilometres and destination PIN. Check applicability separately. Simulation produces fictional SIM numbers. External review tracks work you perform separately. Queued and Cancellation pending record intent only. No request is transmitted. The review JSON cannot be submitted directly to a portal.
+
+Open a row and choose Save report to retain the payload, digest and history. For external outcomes, copy the acknowledgement_template object alone into a UTF-8 JSON file under 2 MB. Preserve request and digest. Set status to Generated, Rejected, Cancelled or Cancellation rejected. Enter the external acknowledgement reference in acknowledgement. For number use a 64-character hexadecimal IRN or 12-digit e-way bill number as text, empty for rejection and unchanged for cancellation. Retain original portal evidence. Lakeside checks consistency only and cannot authenticate the receipt.
+
+On a timeout record Unknown and check the provider for the original request before continuing. Only a confirmed rejection permits retry. Resolve a linked e-way bill before recording invoice cancellation. Cancellation here does not reverse the underlying books. Provider testing still requires access to an approved [IRP sandbox](https://sandbox.einvoice6.gst.gov.in/) and [e-way bill services](https://docs.ewaybillgst.gov.in/apidocs/downloads/API-interoperableservices.pdf).
+
+### 4.9 · TDS and TCS
+
+Owners configure one annual rule per TAN, type and section/item, including the source of the rate. Use independently checked rules for ordinary resident non-salary deductions or collections. Enter all applicable vouchers in date order, including below-threshold amounts. Previous amounts come only from entries for this rule and PAN. A transaction must exceed the threshold. Full on crossing includes earlier amounts once, Excess only covers incremental excess and Per transaction compares each voucher separately. Calculations round to paise. Check statutory rounding separately.
+
+Link one purchase for TDS or sale for TCS. Preview before posting. Positive amounts debit the party and credit the relevant payable. Use a correction for a tax difference. The owner enters the corrected total and reason. Tax entries keep their original bases and prevent direct source cancellation. Wrong bases, rule changes, special rates, salary, non-residents and multiple sections on one invoice require separate handling. Check open bills and payment allocations separately.
+
+Record each challan once, against a single entry, using deposit date, seven-digit BSR and five-digit serial. This posts a bank payment. Avoid posting that movement again during statement import. Shared challans are unsupported. After full deposit an owner can record an externally issued certificate number. Certified entries are locked against local tax changes.
+
+Quarterly groups by April-based year, quarter, TAN and type. The CSV is a working paper. Prepare the statutory file separately and run the applicable [Protean preparation and validation utilities](https://tinpan.proteantech.in/downloads/e-tds/eTDS-download-regular.html). Record FVU result saves the manual outcome, version, reference and report fingerprint. Keep the original report. Figures changed means repeat validation. Lakeside does not execute the utility or issue certificates.
+
+Form hints switch on 1 April 2026 from 26Q and 27EQ to 140 and 143 for this subset. Check the applicable [Income Tax Department guidance](https://www.incometax.gov.in/iec/foportal/help/all-topics/e-filing-services/tax-payments) and [2026 rules](https://www.incometax.gov.in/iec/foportal/sites/default/files/2026-03/En-Notified-IT-Rules-2026-20-03-2026.pdf#page=160) for the actual transaction, including exceptions and transitions.

@@ -9,7 +9,15 @@ import local_books as lb, books as b
 
 from commerce import PAYOUT_HEADER
 
+import tax_returns
+
 GUIDES = {
+    "returns": (
+        "GST return snapshot",
+        tax_returns.HEADER,
+        tax_returns.EXAMPLE,
+        "One complete source per GSTIN and month (YYYY-MM). Use GSTR-1, GSTR-1A (revised values), GSTR-3B (one TOTAL outward row), GSTR-2B, IMS or Purchases. Include supplier GSTIN on inward rows. Enter signed amounts and 0 for empty amounts.",
+    ),
     "payout": (
         "Platform payouts",
         PAYOUT_HEADER,
@@ -93,7 +101,7 @@ def guide(parent, kind, callback, source=None, role=None):
             title=title,
             filetypes=(
                 [("CSV", "*.csv")]
-                if kind in ("local", "payout")
+                if kind in ("local", "payout", "returns")
                 else [
                     (
                         "Supported files",

@@ -392,6 +392,11 @@ def cancel(path, ref, dt, reason):
         kind, _, party, item, q, rate, parent, seq = lookup(db, code, dt)
         import operations
 
+        if any(r["invoice"] == code for r in operations.events(db, "Withholding")):
+            raise ValueError(
+                "This voucher contributes to a TDS/TCS threshold. Review linked entries in Tax centre before any correction. Direct reversal is blocked."
+            )
+
         if seq and operations.managed(db, seq):
             raise ValueError(
                 "This is an operations document. Use the linked workflow for adjustments."

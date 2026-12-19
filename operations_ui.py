@@ -7,7 +7,10 @@ from trade_ui import grid, form, today
 from widgets import frame, button, menu_button
 
 
-class Operations:
+from tax_ui import TaxCentre
+
+
+class Operations(TaxCentre):
     def ops_menu(self, head):
         from local_ui import checked
 
@@ -18,6 +21,7 @@ class Operations:
             ("Cash & forecasts", self.cash_flows),
             ("Fixed assets", self.assets),
             ("GST worksheets", self.tax),
+            ("Tax centre…", self.tax_centre),
             ("Consolidate companies…", self.consolidate),
         ]
         if self.role == "Owner":
