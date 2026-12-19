@@ -6,7 +6,7 @@ Research baseline · 18 December 2026 · [Apache-2.0](LICENSE) · [Try the first
 
 **First customer.** An INR service firm with one company, one owner, a bookkeeper and an external accountant. Start with a month of non-tax sample transactions. Add an Indian GST-registered service firm, a distributor, a manufacturer and a multi-branch employer in that order. An accountant signs off on the scope actually tested for each pilot.
 
-**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. Desktop 4.9 includes standalone Books for INR companies, local journal and voucher CSV entry, opening balances, grouped ledgers and financial reports. A1–A7 and B3 have partial or prototype coverage including dated allocations, roles, locks, history, encrypted backups, restore and year close. Independent review, recovery codes and signed audit exports remain open. The broader acceptance tests below remain the target. Tally Connect is separate.
+**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. Desktop 5.6 includes standalone Books for INR companies, local journal and voucher CSV entry, opening balances, grouped ledgers and financial reports. A1–A7 and B3 have partial or prototype coverage including dated allocations, roles, locks, history, encrypted backups, restore and year close. Independent review, recovery codes and signed audit exports remain open. The broader acceptance tests below remain the target. Tally Connect is separate.
 
 ## How we measure replacement
 
@@ -68,6 +68,8 @@ Compare [import formats](https://help.tallysolutions.com/import-data-from-xml-or
 
 ## Stage D · India compliance
 
+**5.0–5.1** · D6 has supplier classification and dates, historical audit extracts and a Division I grouping worksheet. Professional review, full reporting formats and historical statutory rules remain open. D7 stores review, authorisation and external evidence locally. No provider connector, signing or online submission is enabled.
+
 **4.7–4.9 prototypes** · D3 covers local GST comparisons and recorded decisions on normalized snapshots. Complete return tables and independent accountant validation remain open. D4 supports simulation and manual external evidence only. Generation, lookup and cancellation through an approved provider still require a sandbox. D5 covers annual rules, linked postings and quarterly working papers for a resident subset. Official file generation, FVU execution and independent period-specific checks remain open.
 
 **4.5–4.6 prototype** · D1 and D2 have partial coverage for accountant-configured rates and outward GST worksheets. Professional validation, complex supply cases and portal work remain open.
@@ -85,6 +87,8 @@ Start research alongside A. Use the [GST setup guide](https://help.tallysolution
 | D7 | Optional connected filing, authorisation, review, signing and acknowledgement retention | Keep filing disabled until provider access, professional review, sandbox tests and explicit submission approval are in place. |
 
 ## Stage E · Distribution and manufacturing
+
+**5.2–5.6** · E1–E5 support whole-unit inventory, warehouse and batch tracking, backdated costing, reservations and one-stage production. See [Books](BOOKS.md#inventory-and-production) for constraints. Existing POS, tax and document workflows remain independent. Fractional units, mass serial entry, stock returns and multi-stage production need further work.
 
 Compare [inventory](https://help.tallysolutions.com/tally/inventory-tally/), [manufacturing](https://help.tallysolutions.com/manufacturing/) and [job work](https://help.tallysolutions.com/tally-prime/inventory/job-work-tally/).
 

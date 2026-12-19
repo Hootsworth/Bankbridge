@@ -1,4 +1,4 @@
-# Lakeside Books 4.9
+# Lakeside Books 5.6
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
 
@@ -146,7 +146,7 @@ New documents and invoices issued in the Trade & banking invoice form retain the
 
 ## Operations · 4.0–4.6
 
-Back up the working file first. Use 4.9 on every computer opening that file. Earlier versions cannot enforce the new register checks. All features below work in the local book only. The selected reporting dates drive project results, forecasts and asset reports. Shift, FX and GST registers include all dates. Choose Activity for the inputs behind each movement. Work through a sample before using live records.
+Back up the working file first. Use 5.6 on every computer opening that file. Earlier versions cannot enforce the new register checks. All features below work in the local book only. The selected reporting dates drive project results, forecasts and asset reports. Shift, FX and GST registers include all dates. Choose Activity for the inputs behind each movement. Work through a sample before using live records.
 
 ### 4.0 · Counter sales
 
@@ -221,3 +221,31 @@ Record each challan once, against a single entry, using deposit date, seven-digi
 Quarterly groups by April-based year, quarter, TAN and type. The CSV is a working paper. Prepare the statutory file separately and run the applicable [Protean preparation and validation utilities](https://tinpan.proteantech.in/downloads/e-tds/eTDS-download-regular.html). Record FVU result saves the manual outcome, version, reference and report fingerprint. Keep the original report. Figures changed means repeat validation. Lakeside does not execute the utility or issue certificates.
 
 Form hints switch on 1 April 2026 from 26Q and 27EQ to 140 and 143 for this subset. Check the applicable [Income Tax Department guidance](https://www.incometax.gov.in/iec/foportal/help/all-topics/e-filing-services/tax-payments) and [2026 rules](https://www.incometax.gov.in/iec/foportal/sites/default/files/2026-03/En-Notified-IT-Rules-2026-20-03-2026.pdf#page=160) for the actual transaction, including exceptions and transitions.
+
+## Compliance
+
+Back up the company first. Use version 5.6 on every computer opening it. Choose Books → Operations → Compliance. Report switches between views and Export CSV saves the current table.
+
+**5.0 · Supplier dues and review extracts**. Owners record a dated supplier classification with evidence and a verified due date per bill. The report uses the classification at the invoice date and the balance after allocations through the selected end date. Unmatched credits are separate. Check the open balance in Outstanding. Due dates and classifications are fixed once recorded for the bill or effective date. Interest, disputes and legal deadlines need separate assessment.
+
+Voucher lines use accounting dates and preserve reversal references. Edit history uses the UTC event timestamp. Set reporting dates to review older data. History starts when audit logging was enabled. Lakeside cannot reconstruct earlier edits or guarantee that an imported journal contains all original records.
+
+Schedule III maps each ledger using its current group. Grouped balances summarises opening, period movement and closing amounts with debits positive. Both are review aids. Check year-close entries, maturity splits and all unmapped balances. These are partial Division I working papers. Divisions II and III, historical regulatory versions, prescribed notes and certified audit or filing outputs are unsupported. Refer to [Schedule III](https://upload.indiacode.nic.in/schedulefile?aid=AC_CEN_22_29_00008_201318_1517807327856&rid=10#page=6) and review with your accountant.
+
+**5.1 · Filing review**. Add a draft and retain its case ID. An Owner can review, authorise or withdraw the case, then attach a document signed elsewhere and the external acknowledgement or rejection. Record the reference in the note. Decisions retain the current local user and day. An Owner can review their own draft. A second approver is not enforced. Download a copy through Review. The stored SHA-256 is checked on export. This checks file integrity only. Preserve original provider records separately.
+
+Files up to 8 MB are stored inside the unencrypted company and accessible to company viewers. Only attach trusted PDF, XML, JSON, CSV, TXT or P7S files. Never attach keys or credentials. There is no signature validation, signing or transmission. Connected filing stays disabled pending provider access, professional review, sandbox tests and explicit submission approval.
+
+## Inventory and production
+
+Choose Books → Operations → Inventory. Stock reports run through the selected end date. Use View to switch reports. Confirm the quantity, destination and journal preview before saving. Corrections require a compensating movement where applicable. There is no general undo, return wizard or automatic link to POS, GST worksheets, documents, Tally or existing voucher imports. Do not record a sale or purchase twice. Test in a company copy before adopting the workflow. Continue in the same company across year close. Splitting a company with inventory movements is blocked to preserve cost layers.
+
+**5.2 · Catalogue**. Owners add a unique SKU, group, category, optional variant and unique barcode. Each variant gets its own SKU. Use whole base units. A pack is a second unit with an integer conversion factor. For example, create one box of ten pieces and set a Retail price of ₹20 per piece starting on the first sale date. A minimum of 1 covers all quantities until a higher qualifying tier applies. The latest effective date within that tier wins. Already posted sales keep their price. Use new IDs for changed item definitions or recipes.
+
+**5.3 · Stock**. Receive one box at ₹100 from a supplier. Enter the total purchase cost and any extra charges billed by that supplier. Sell three base units to a customer. With no additional charges, seven units worth ₹70 remain. This creates purchase and sales journals without GST. Each entry handles one SKU, lot and location. Use one unit per serial. A used serial cannot be reissued. Enter expiry as YYYY-MM-DD or leave blank consistently for that batch. The expiry date itself is usable. Transfer expired goods to quarantine. Trace lot shows locations, movements and customers. Count records the actual lot quantity. Explain shortages and value any surplus at its total additional cost. Use Receive for a new lot. A matching count posts nothing.
+
+**5.4 · Valuation**. FIFO consumes the oldest company-wide SKU cost first. Moving average pools remaining cost by SKU. Batch average pools by SKU and lot. Quantities are tracked separately by location. Costs use integer paise and the last withdrawal absorbs rounding. Negative quantities are blocked. Earlier movements replay later cost layers, counts and production in day order, then entry order. Review additional journals dated to affected movements. An invalid later movement blocks the whole change. Use Controls to compare register value and WIP to the general ledger. Start without existing manual Stock control or Production WIP balances. Keep large histories backed up as replay time grows with movement count.
+
+**5.5 · Availability**. Reserve against a customer and location. Supply the reservation ID on sale or release it separately. Free units exclude reservations, expired lots, quarantine, transit, consignment and customer-owned property. Shortfall includes remaining open production inputs and the reorder level. Transfer goods to transit or consignment with a named holder. Return to available stock before sale. Record customer-owned stock using Custody in and Custody out. It has no book value.
+
+**5.6 · Production**. Create all input and output SKUs first. Under Production choose Bill of materials. For example, enter flour=5,sugar=2 and planned yield 10. Start an order for one or more batches. Consume the required quantities by lot. Each issue transfers cost to WIP. Overhead debits WIP against Conversion payable. Use separate recovery SKUs for scrap or by-products at an entered value up to current WIP. Finish once with the actual positive output quantity. All recipe inputs must have been issued. The remaining WIP moves to finished goods. Production shows planned and actual yield, remaining WIP and recoveries. There is no partial finish, complete write-off, order cancellation or recursive planning.

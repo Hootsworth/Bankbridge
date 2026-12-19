@@ -133,7 +133,7 @@ def lock(path, through):
         db.execute("UPDATE company SET closed=?", (through,))
 
 
-def _record(db, ref, day, memo, lines, reversal=None):
+def _record(db, ref, day, memo, lines, reversal=None, *, inventory=False):
     ref = key(ref)
     memo = label(memo)
     if (
@@ -164,6 +164,20 @@ def _record(db, ref, day, memo, lines, reversal=None):
             f"Reference {ref} already belongs to a document. Choose another reference."
         )
     valid_date(db, day)
+    if not inventory and any(
+        k in ("stock control", "production wip") for k, _ in lines
+    ):
+        import operations
+
+        if (
+            operations.enabled(db)
+            and db.execute(
+                "SELECT 1 FROM operations WHERE kind='Stock movement' LIMIT 1"
+            ).fetchone()
+        ):
+            raise ValueError(
+                "Stock control and Production WIP are managed by Inventory. Use Stock or Production to record the movement."
+            )
     codes = {row[0] for row in db.execute("SELECT code FROM accounts")}
     missing = {code for code, _ in lines} - codes
     if missing:

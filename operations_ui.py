@@ -10,11 +10,16 @@ from widgets import frame, button, menu_button
 from tax_ui import TaxCentre
 
 
-class Operations(TaxCentre):
+from stock_ui import StockView
+
+
+class Operations(TaxCentre, StockView):
     def ops_menu(self, head):
         from local_ui import checked
 
         choices = [
+            ("Inventory…", self.stock),
+            ("Compliance…", self.compliance),
             ("Counter sales", self.counter_sales),
             ("Projects & budgets", self.projects),
             ("Foreign currency", self.foreign),

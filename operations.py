@@ -96,12 +96,14 @@ def portion(n, a, den):
     return (2 * n * a + den) // (2 * den)
 
 
-def post(db, ref, dt, kind, lines, memo):
+def post(db, ref, dt, kind, lines, memo, *, inventory=False):
     if any(abs(n) >= 10**16 for _, n in lines):
         raise ValueError(
             "A line exceeds the maximum INR amount. Split the transaction."
         )
-    return co.post(db, ref, dt, memo, kind, [(k, n) for k, n in lines if n])
+    return co.post(
+        db, ref, dt, memo, kind, [(k, n) for k, n in lines if n], inventory=inventory
+    )
 
 
 def shift_totals(db, shift):
@@ -734,6 +736,10 @@ def split(path, company):
         if src.execute("SELECT 1 FROM journal WHERE day>?", (end,)).fetchone():
             raise ValueError(
                 "Later vouchers exist. Continue in this file or split a verified year-end copy without later entries."
+            )
+        if events(src, "Stock movement"):
+            raise ValueError(
+                "Continue in the existing company. Splitting cannot carry inventory layers, reservations or production history."
             )
         if any(position(src, r["ref"])[1] for r in events(src, "FX invoice")):
             raise ValueError(

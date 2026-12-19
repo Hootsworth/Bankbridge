@@ -138,7 +138,7 @@ def ageing(path, end, party=""):
         return rows
 
 
-def post(db, ref, dt, memo, kind, lines):
+def post(db, ref, dt, memo, kind, lines, *, inventory=False):
     if db.execute("SELECT 1 FROM journal WHERE ref=?", (b.key(ref),)).fetchone():
         raise ValueError(
             f"Reference {ref} already exists. Check the day book before retrying."
@@ -146,7 +146,9 @@ def post(db, ref, dt, memo, kind, lines):
     totals = defaultdict(int)
     for name, n in lines:
         totals[b.key(name)] += n
-    seq = b._record(db, ref, dt, memo, [(k, n) for k, n in totals.items() if n])
+    seq = b._record(
+        db, ref, dt, memo, [(k, n) for k, n in totals.items() if n], inventory=inventory
+    )
     db.execute("INSERT INTO voucher_kind VALUES(?,?)", (seq, kind))
     return seq
 
