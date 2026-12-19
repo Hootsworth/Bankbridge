@@ -8,7 +8,8 @@ const views=[
  [['May projection','INR'],['April closing cash','₹55,000'],['Assumed rent','−₹3,000'],['Expected collection','₹0'],['Projected cash','₹52,000']],
  [['Outward supplies','Base amount'],['Books','₹12,000'],['GSTR-1','₹11,800'],['1A change','—'],['Revised total','₹11,800'],['Difference','₹200']],
  [['Notebook carton','Quantity','Cost'],['Received','10','₹100'],['Sold','0','₹0'],['In stock','10','₹100']],
- [['Control','Value','Status'],['Ledger ID','LDG-A1B2C3D4E5F6','Immutable'],['Display name','Old Client','Active'],['Journal lines rewritten','0','Protected'],['Audit chain & signature','Ed25519 valid','Verified']]
+ [['Control','Value','Status'],['Ledger ID','LDG-A1B2C3D4E5F6','Immutable'],['Display name','Old Client','Active'],['Journal lines rewritten','0','Protected'],['Audit chain & signature','Ed25519 valid','Verified']],
+ [['Integrated invoice','Before','After'],['Stock on hand (kg)','10.000','10.000'],['COGS recognised','₹0','₹0'],['GST Output (18%)','₹0','₹0'],['Customer receivable','₹0','₹0']]
 ]
 const buttons=document.querySelectorAll('.tabs button')
 function show(index){
@@ -76,6 +77,22 @@ function show(index){
    table.rows[4].cells[2].textContent=renamed?'Chain extended':'Verified'
    toggle.textContent=renamed?'Reset ledger name':'Rename ledger & verify audit chain'
    toggle.setAttribute('aria-pressed',String(renamed))
+  }
+  region.append(toggle)
+ }
+ if(index===10){
+  const toggle=document.createElement('button')
+  toggle.type='button'
+  toggle.textContent='Post 2.500 kg invoice (₹1,000 + 18% GST)'
+  toggle.setAttribute('aria-pressed','false')
+  toggle.onclick=()=>{
+   const posted=toggle.getAttribute('aria-pressed')==='false'
+   table.rows[1].cells[2].textContent=posted?'7.500':'10.000'
+   table.rows[2].cells[2].textContent=posted?'₹600':'₹0'
+   table.rows[3].cells[2].textContent=posted?'₹180':'₹0'
+   table.rows[4].cells[2].textContent=posted?'₹1,180':'₹0'
+   toggle.textContent=posted?'Reverse preview':'Post 2.500 kg invoice (₹1,000 + 18% GST)'
+   toggle.setAttribute('aria-pressed',String(posted))
   }
   region.append(toggle)
  }
