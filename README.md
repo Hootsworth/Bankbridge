@@ -4,7 +4,7 @@
 
 Lakeside is an offline-first accounting desktop app. Choose Books for independent INR ledgers or Tally Connect for the existing TallyPrime integration. They use separate stores. Opening a company never migrates or synchronises it automatically.
 
-## Lakeside Desktop 5.6.2
+## Lakeside Desktop 6.0.0
 
 [Download for Windows, macOS and Linux](https://bankbridge.wanderingzinnia64.chatgpt.site/) · [GitHub releases](https://github.com/Hootsworth/Bankbridge/releases/latest)
 
@@ -15,6 +15,8 @@ Lakeside is a native desktop application for Indian bank statements, invoice imp
 **Upgrading from 2.6** — Close the old version and copy your company file before upgrading. Earlier versions cannot reopen upgraded books. Working files are unencrypted. Test on a copy.
 
 **Trade & banking** — Track customer and supplier terms, enter invoices and returns, review overdue balances and draft reminders. Import statements directly into Books, reconcile bank entries, handle cheques and record gateway payouts. The payment simulator uses local test instructions only.
+
+**New in 6.0.0 (Phases 3 & 4)** — Schema v6 adds Job Work Out/In (with GST Sec 143 ageing) and E5 production extensions (partial finish, WIP write-off, cancel, multi-level MRP), employee management/attendance/effective-dated revisions, idempotent payroll with payslip PDFs, advances, bank advice, F&F settlements, period/state PF/ESI/PT/TDS with independent `payroll_access`, inward GST/RCM/Sec 17(5)/specific-unit cess, Export/SEZ with payment, partial GST advances, Composition CMP-08, GSTR-1/1A/3B/2B offline JSON with strict Sec 49/Rule 88A ITC offset, shared TDS/TCS challans, certificate PDFs, NSDL/Protean FVU generator/validator, MSME Sec 15/16/43B(h)/Form-1, Schedule III Division I Financial Statements, signed Form 3CD/MCA Rule 11(g) Audit Pack, reversible `v6 → v5 → v4 → v3 → v2` rollback, and the Windows updater rename-race fix.
 
 **New in 5.6.2 (Phase 2)** — Schema v4 unifies inventory, multi-item invoicing/orders, POS, and GST into single atomic transactions: proportional landed freight, inward/outward GST (including RCM), GSTR-1/3B `Supply` events, bilingual PDF invoices with QR codes, automatic stock reservations with partial fulfilment, linked returns/replacements with auto-allocation, multiple party addresses, shift-linked integrated POS sales/refunds, fractional milli-unit stock quantities, unit conversions, bulk serial receipts, stock returns, and reversible `v4 → v3` rollback.
 
@@ -28,7 +30,7 @@ Lakeside is a native desktop application for Indian bank statements, invoice imp
 
 **Documents and migration** — Choose Migrate on the Books start screen to preview opening balances or full history from normalized CSV exports. Use Trade & banking → Documents to issue quotes, convert orders, deliver or receive partial quantities, invoice and record returns. Owners can configure English or bilingual English and Hindi PDFs. See the [migration and document guide](BOOKS.md) for formats and limits.
 
-**Desktop updates** — From a packaged 3.6, 3.9, 4.6, 4.9, 5.6 or 5.6.1 build use the version menu to check for updates. Earlier versions require one manual installation. Packaged builds check the public GitHub release API at startup and every eight hours. They send no accounting data. Use the version menu to disable automatic downloads or check manually. An update must match the platform, GitHub asset size, SHA-256 digest and declared version. Restart when prompted after saving open work. The updater retains the latest archive and verifies it again before installation. The updated copy runs under ~/.bankbridge/updates. The original launcher checks for the active version and stays available if startup fails. Source users update manually. This trusts GitHub and the repository publisher. There is no independent code signing. Keep backups before upgrading.
+**Desktop updates** — From a packaged 3.6, 3.9, 4.6, 4.9, 5.6, 5.6.1 or 5.6.2 build use the version menu to check for updates. Earlier versions require one manual installation. Packaged builds check the public GitHub release API at startup and every eight hours. They send no accounting data. Use the version menu to disable automatic downloads or check manually. An update must match the platform, GitHub asset size, SHA-256 digest and declared version. Restart when prompted after saving open work. The updater retains the latest archive and verifies it again before installation. The updated copy runs under ~/.bankbridge/updates. The original launcher checks for the active version and stays available if startup fails. Source users update manually. This trusts GitHub and the repository publisher. There is no independent code signing. Keep backups before upgrading.
 
 **Books controls** — Review Outstanding and use Manage → Match payments for full or partial settlements. Company contains access roles, audit history, period locks, encrypted backups and financial-year closing. Restore to a new file from the Books start screen. Keep passwords separately.
 

@@ -48,7 +48,19 @@ jobs:
           cat > notes.md <<'NOTES'
           Portable Lakeside for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Lakeside.exe on Windows, Lakeside.app on macOS, or ./Lakeside on Linux. Python is included.
 
-          **Upgrade** — Close the old app and copy your original company file before upgrading. Use 5.6.2 for upgraded books. Older versions lack the new controls. Working files are unencrypted. Keep your backup and Owner passwords safe.
+          **Upgrade** — Close the old app and copy your original company file before upgrading. Use 6.0.0 for upgraded books. Older versions lack the new controls. Working files are unencrypted. Keep your backup and Owner passwords safe.
+
+          **6.0.0 · Phases 3 & 4: Job work, payroll, compliance, and Indian taxation & statutory reporting**
+
+          - Schema v6 additive migration with reversible Owner-only `v6 → v5 → v4 → v3 → v2` rollback.
+          - Job Work Out and In (`Operations → Job work…`) with contractor custody tracking, partial/full finish with fee capitalization, unused returns, process losses, GST Sec 143 (`> 365 days`) ageing alerts, plus E5 partial finish, WIP write-off, production cancellation, and recursive multi-level MRP.
+          - Employee management (`Operations → Employees & attendance…`) with groups, shifts, effective-dated salary revisions, FY leave balances, bulk attendance, overtime, piece-rate pay, and exact mid-month proration.
+          - Payroll & compliance (`Operations → Payroll & compliance…`) with idempotent runs posting one aggregate balanced journal, `fpdf2` payslip PDFs, advances, bank advice CSV, full & final settlements, period/state PF/ESI/PT/TDS calculators, EPFO ECR / ESIC / PT / Form 24Q exports, and independent `payroll_access` permissions.
+          - Inward GST & RCM (`Tax centre → Tax tools`) with Sec 17(5) blocked credit capitalization, specific-unit cess, Export/SEZ with payment, partial GST advance adjustments, and Composition CMP-08 summary.
+          - GSTR-1/1A/3B/2B offline JSON & SHA-256 exports implementing strict **Sec 49 / Rule 88A** ITC offset (RCM 100% cash; IGST exhausted first; no CGST↔SGST cross-utilization; only matched & Eligible-reviewed 2B ITC claimed).
+          - Shared TDS/TCS bank challans across entries, Form 16A/27D/131/133 working-copy PDFs, and caret-delimited NSDL/Protean FVU (`FH`/`BH`/`CD`/`DD`) export with structural validation.
+          - MSME Sec 15 (15d default, max 45d written agreement), Sec 16 compound monthly interest (3× RBI Bank Rate), Sec 43B(h) disallowance, MCA MSME Form-1 CSV, Schedule III Division I Financial Statements & Notes, and signed Form 3CD / MCA Rule 11(g) Statutory Audit Pack (`Operations → Compliance → Statutory`).
+          - Windows updater fix: retry directory rename on transient `WinError 5` file locks after `--verify-build` in `updates.py` and `smoke_update.py`.
 
           **5.6.2 · Phase 2 unified inventory, invoicing, orders, POS and GST**
 
@@ -95,11 +107,11 @@ jobs:
           - 3.0–3.2 · Party terms and limits, invoices and returns, ageing and local reminders.
           - 3.3–3.5 · Import statements into Books, reconcile transfers, handle cheques and review gateway and marketplace payouts with a CSV template.
           - 3.6 · Simulated payments and feed with consent and separate approval. No live bank connection, fund transfers or statutory invoice generation.
-          - Use the version menu in 3.6, 3.9, 4.6, 4.9, 5.6 or 5.6.1 to update or install 5.6.2 manually. Desktop builds check GitHub for updates, verify downloads and ask before restarting. Disable automatic downloads in the version menu. Source installations update manually.
+          - Use the version menu in 3.6, 3.9, 4.6, 4.9, 5.6, 5.6.1 or 5.6.2 to update or install 6.0.0 manually. Desktop builds check GitHub for updates, verify downloads and ask before restarting. Disable automatic downloads in the version menu. Source installations update manually.
           - 2.7 · Review aged balances under Outstanding. Match payments, split receipts across bills and undo individual matches.
           - 2.8 · Add Owners, Bookkeepers and Viewers. Review audit events and lock or reopen periods. Roles apply inside Books only.
           - 2.9 · Create verified encrypted backups and restore to a new file. Close completed April–March years with a mandatory pre-close backup and permanent year lock.
-          - [Books guide and limitations](https://github.com/Hootsworth/Bankbridge/blob/v5.6.2/BOOKS.md). Books remains separate from Tally Connect.
+          - [Books guide and limitations](https://github.com/Hootsworth/Bankbridge/blob/v6.0.0/BOOKS.md). Books remains separate from Tally Connect.
           - CSV imports include format guides, blank templates and downloadable issue reports.
           - Tally Connect includes sales and purchase registers, credit and debit notes, item lines and approval for new parties.
           - Compare exported B2B invoice data with GSTR-1 and GSTR-2B files locally. No filing or automatic tax adjustments.

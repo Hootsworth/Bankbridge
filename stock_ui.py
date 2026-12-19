@@ -541,7 +541,7 @@ class StockView:
                     + [("Start order", order)]
                     + [
                         (x, lambda a=x: movement(a))
-                        for x in i.KINDS[8:]
+                        for x in ("Consume", "Overhead", "By-product", "Scrap", "Finish")
                         if owner or x != "Overhead"
                     ],
                 )
@@ -614,11 +614,123 @@ class StockView:
                         save,
                     )
 
+                def part_finish():
+                    def save(ref, dt, order_ref, sku, batch, qty, wh, bn, alloc):
+                        i.partial_finish(
+                            self.path,
+                            ref,
+                            dt,
+                            order_ref,
+                            sku,
+                            batch,
+                            qty,
+                            (wh, bn, "Available"),
+                            allocated_cost=alloc,
+                        )
+                        refresh("Production")
+
+                    form(
+                        d,
+                        "Partial production finish",
+                        "Receive partial output from an open production order without closing WIP.",
+                        [
+                            ("Reference", ""),
+                            ("Date", today()),
+                            ("Production order", list(state.jobs)),
+                            ("Finished SKU", list(items)),
+                            ("Batch", ""),
+                            ("Qty", "1"),
+                            ("Warehouse", "Main"),
+                            ("Bin", "A"),
+                            ("Allocated cost INR (opt)", ""),
+                        ],
+                        save,
+                    )
+
+                def write_off():
+                    def save(ref, dt, order_ref, amt, reason):
+                        i.write_off_wip(self.path, ref, dt, order_ref, amt, reason)
+                        refresh("Production")
+
+                    form(
+                        d,
+                        "Write off WIP",
+                        "Moves spoiled or lost WIP cost to Stock differences (Owner only).",
+                        [
+                            ("Reference", ""),
+                            ("Date", today()),
+                            ("Production order", list(state.jobs)),
+                            ("Amount INR", ""),
+                            ("Reason", ""),
+                        ],
+                        save,
+                    )
+
+                def cancel_ord():
+                    def save(ref, dt, order_ref, reason):
+                        i.cancel_order(self.path, ref, dt, order_ref, reason)
+                        refresh("Production")
+
+                    form(
+                        d,
+                        "Cancel production order",
+                        "Closes the order and writes off any remaining WIP balance (Owner only).",
+                        [
+                            ("Reference", ""),
+                            ("Date", today()),
+                            ("Production order", list(state.jobs)),
+                            ("Reason", "Cancelled"),
+                        ],
+                        save,
+                    )
+
+                def show_mrp():
+                    def run_mrp(rec_ref, batches, as_of):
+                        plan = i.mrp_plan(self.path, rec_ref, batches, as_of or None)
+                        grid(
+                            d,
+                            f"MRP plan · {rec_ref} × {batches}",
+                            "Multi-level BOM explosion compared against free unexpired stock.",
+                            ["Level", "SKU", "Name", "Unit", "Gross", "Available", "Shortfall", "Action"],
+                            [
+                                (
+                                    r["level"],
+                                    r["sku"],
+                                    r["name"],
+                                    r["unit"],
+                                    i.format_milli(r["gross_milli"]),
+                                    i.format_milli(r["available_milli"]),
+                                    i.format_milli(r["shortfall_milli"]),
+                                    r["make_or_buy"],
+                                )
+                                for r in plan
+                            ],
+                        )
+
+                    form(
+                        d,
+                        "MRP explosion",
+                        "Calculate multi-level raw material demand and shortfalls for a recipe.",
+                        [
+                            ("Recipe", [r["ref"] for r in recipes]),
+                            ("Batches", "1"),
+                            ("As of date", end),
+                        ],
+                        run_mrp,
+                        "Plan",
+                    )
+
                 menu(
                     top,
                     "More",
                     ([("Unit conversion…", unit_conv)] if owner else [])
-                    + [("Bulk serial receive…", bulk_serials), ("Stock return…", stock_ret)],
+                    + [
+                        ("Bulk serial receive…", bulk_serials),
+                        ("Stock return…", stock_ret),
+                        ("Partial finish…", part_finish),
+                    ]
+                    + ([("Write off WIP…", write_off), ("Cancel production…", cancel_ord)] if owner else [])
+                    + ([("MRP plan…", show_mrp)] if recipes else []),
                 )
 
     def compliance(self, tab="Supplier dues"):
@@ -814,3 +926,70 @@ class StockView:
             )
         if tab == "Filing review" and self.role != "Viewer":
             button(top, "Add draft", new, True).pack(side="left")
+
+        def msme_report():
+            import statutory_reports as sr
+
+            res = sr.msme_compliance_report(self.path, end)
+            report(
+                d,
+                f"MSME Sec 15/16/43B(h) · {end}",
+                f"{res['disclaimer']}\n\nMSME payable: ₹{b.rupees(res['total_msme_payable_paise'])}\n"
+                f"Overdue: ₹{b.rupees(res['total_overdue_paise'])}\n"
+                f"Sec 16 interest: ₹{b.rupees(res['total_sec16_interest_paise'])}\n"
+                f"43B(h) disallowed: ₹{b.rupees(res['total_43bh_disallowed_paise'])}\n"
+                f"Form-1 count: {res['form1_count']}\n\n{res['form1_csv']}",
+            )
+
+        def sched3_report():
+            import statutory_reports as sr
+
+            res = sr.schedule_iii_statements(self.path, start, end)
+            bs = res["balance_sheet"]
+            pl = res["profit_and_loss"]
+            lines = [
+                res["disclaimer"],
+                "",
+                f"=== Statement of Profit & Loss ({start} to {end}) ===",
+                *[f"  {k}: ₹{b.rupees(v)}" for k, v in pl["lines"].items()],
+                f"  Net profit / (loss): ₹{b.rupees(pl['net_profit_paise'])}",
+                "",
+                f"=== Balance Sheet (as of {end}) — Balanced: {bs['balanced']} ===",
+                "  Equity & Liabilities:",
+                *[f"    {k}: ₹{b.rupees(v)}" for k, v in bs["equity_and_liabilities"].items()],
+                f"    TOTAL: ₹{b.rupees(bs['total_equity_liabilities_paise'])}",
+                "  Assets:",
+                *[f"    {k}: ₹{b.rupees(v)}" for k, v in bs["assets"].items()],
+                f"    TOTAL: ₹{b.rupees(bs['total_assets_paise'])}",
+            ]
+            report(d, "Schedule III Division I", "\n".join(lines))
+
+        def audit_pack():
+            import statutory_reports as sr
+
+            def show(fy_yr):
+                pack = sr.statutory_audit_pack(self.path, int(fy_yr), sign=True)
+                report(
+                    d,
+                    f"Statutory audit pack · FY {pack['fy']}",
+                    json.dumps(pack, indent=2, ensure_ascii=False),
+                )
+
+            form(
+                d,
+                "Statutory audit pack (3CD / Rule 11g)",
+                "Generates Form 3CD Clauses 22, 26/43B, 34(a), 44, MCA Rule 11(g) check and Ed25519 signature.",
+                [("FY start year", start[:4])],
+                show,
+                "Generate",
+            )
+
+        menu(
+            top,
+            "Statutory",
+            [
+                ("MSME Sec 16 / 43B(h)…", msme_report),
+                ("Schedule III statements…", sched3_report),
+                ("Statutory audit pack (3CD / 11g)…", audit_pack),
+            ],
+        )

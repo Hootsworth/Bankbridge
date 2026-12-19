@@ -611,6 +611,137 @@ class TaxCentre:
                 link("2B / IMS", lambda: compare(True))
                 link("Annual", annual)
                 link("History", history)
+
+                def record_inward():
+                    import indian_tax as itax
+
+                    def save(ref, dt, sup, exp, inv_no, pos, hsn, amt, stype, sgstin, qty, scess, rcm_s, blk_s):
+                        itax.record_inward_gst(
+                            self.path,
+                            ref,
+                            dt,
+                            reg,
+                            sup,
+                            exp,
+                            inv_no,
+                            pos,
+                            hsn,
+                            amt,
+                            supplier_gstin=sgstin,
+                            supplier_type=stype,
+                            qty=qty or "1",
+                            specific_cess=scess or "0",
+                            rcm=(rcm_s == "Yes"),
+                            blocked_17_5=(blk_s == "Yes"),
+                        )
+                        refresh()
+
+                    form(
+                        d,
+                        "Record inward GST / RCM",
+                        "Posts purchase/expense, inward ITC (or Sec 17(5) capitalization), and RCM liability.",
+                        [
+                            ("Reference", ""),
+                            ("Date", today()),
+                            ("Supplier", self.ledgers("Suppliers")),
+                            ("Expense / Purchase ledger", self.ledgers("Purchases") + self.ledgers("Operating expenses")),
+                            ("Invoice no", ""),
+                            ("Place of supply (2-digit)", reg[:2]),
+                            ("HSN/SAC", ""),
+                            ("Taxable amount INR", ""),
+                            ("Supplier type", ["Registered", "Unregistered", "Composition"]),
+                            ("Supplier GSTIN (opt)", ""),
+                            ("Qty", "1"),
+                            ("Specific cess / unit INR", "0"),
+                            ("Reverse charge (RCM)", ["No", "Yes"]),
+                            ("Blocked Sec 17(5)", ["No", "Yes"]),
+                        ],
+                        save,
+                    )
+
+                def partial_adv():
+                    import indian_tax as itax
+
+                    def save(ref, dt, adv_ref, inv_ref, amt):
+                        itax.apply_partial_advance(self.path, ref, dt, adv_ref, inv_ref, amt)
+                        refresh()
+
+                    form(
+                        d,
+                        "Partial advance adjustment",
+                        "Applies part or all of a remaining GST advance against a matching taxable invoice.",
+                        [
+                            ("Ref", ""),
+                            ("Date", today()),
+                            ("Advance ref", ""),
+                            ("Invoice ref", ""),
+                            ("Amount INR", ""),
+                        ],
+                        save,
+                    )
+
+                def export_json():
+                    import indian_tax as itax
+
+                    def show(kind):
+                        res = (
+                            itax.export_gstr1_json(self.path, reg, period)
+                            if kind == "GSTR-1 JSON"
+                            else itax.export_gstr3b_json(self.path, reg, period)
+                            if kind == "GSTR-3B JSON"
+                            else None
+                        )
+                        if res is None:
+                            r2b = itax.gstr2b_itc_report(self.path, reg, period)
+                            report(d, f"GSTR-2B ITC · {period}", f"{r2b['disclaimer']}\n\nCounts: {r2b['counts']}\nEligible ITC: ₹{b.rupees(r2b['eligible_itc_paise'])}\nPending: ₹{b.rupees(r2b['pending_review_itc_paise'])}\n\n{r2b['csv_text']}")
+                            return
+                        save_bytes(
+                            d,
+                            f"Save {kind}",
+                            f"{kind.split()[0].lower()}-{period}.json",
+                            res["json_text"].encode("utf-8"),
+                        )
+
+                    form(
+                        d,
+                        "Prepare GST return JSON / 2B report",
+                        "Exports offline GSTN JSON working papers or GSTR-2B ITC reconciliation CSV.",
+                        [("Export", ["GSTR-1 JSON", "GSTR-3B JSON", "GSTR-2B ITC CSV"])],
+                        show,
+                        "Generate",
+                    )
+
+                def cmp08():
+                    import indian_tax as itax
+
+                    def show(fy_yr, qtr, cat):
+                        res = itax.composition_cmp08(self.path, reg, int(fy_yr), qtr, cat)
+                        report(
+                            d,
+                            f"CMP-08 · {res['fy']} {qtr}",
+                            f"{res['disclaimer']}\n\nTurnover: ₹{b.rupees(res['turnover_paise'])}\nOutward CGST: ₹{b.rupees(res['outward_cgst_paise'])}\nOutward SGST: ₹{b.rupees(res['outward_sgst_paise'])}\nRCM Total: ₹{b.rupees(res['rcm_cgst_paise']+res['rcm_sgst_paise']+res['rcm_igst_paise']+res['rcm_cess_paise'])}\nTotal Payable: ₹{b.rupees(res['total_payable_paise'])}\nITC Allowed: ₹0.00",
+                        )
+
+                    form(
+                        d,
+                        "Composition CMP-08",
+                        "Quarterly composition tax summary (zero ITC allowed).",
+                        [
+                            ("FY start year", period[:4]),
+                            ("Quarter", ["Q1", "Q2", "Q3", "Q4"]),
+                            ("Category", ["Trader", "Manufacturer", "Restaurant", "Service"]),
+                        ],
+                        show,
+                        "Compute",
+                    )
+
+                menu_button(
+                    top,
+                    "Tax tools",
+                    ([("Record inward GST / RCM…", record_inward), ("Partial advance…", partial_adv)] if writable else [])
+                    + [("Export GSTR-1 / 3B JSON…", export_json), ("Composition CMP-08…", cmp08)],
+                    lambda fn: checked(top, fn),
+                ).pack(side="left", padx=3)
             else:
                 link("GST worksheets", lambda: (d.destroy(), self.tax()), True)
         elif tab == "E-documents":
@@ -624,4 +755,76 @@ class TaxCentre:
             link("Rules", list_rules)
             if records:
                 link("Quarterly", quarterly)
+
+                def shared_challan():
+                    import indian_tax as itax
+
+                    def save(ref, dt, bank, bsr, serial, alloc_text):
+                        allocs = []
+                        for part in alloc_text.split(","):
+                            eref, sep, amt = part.partition("=")
+                            if not sep:
+                                raise ValueError(f"Expected ENTRY=AMOUNT, got {part!r}.")
+                            allocs.append((eref.strip(), amt.strip()))
+                        itax.pay_shared_challan(self.path, ref, dt, bank, bsr, serial, allocs)
+                        refresh()
+
+                    form(
+                        d,
+                        "Shared TDS/TCS challan",
+                        "Deposit one bank challan shared across multiple entries (same TAN & tax type).",
+                        [
+                            ("Payment ref", ""),
+                            ("Date", today()),
+                            ("Bank", self.ledgers("Bank accounts")),
+                            ("BSR (7 digits)", ""),
+                            ("Serial (5 digits)", ""),
+                            ("Allocations (REF=AMT,...)", ""),
+                        ],
+                        save,
+                    )
+
+                def export_fvu():
+                    import indian_tax as itax
+
+                    def show(scope_val):
+                        qtr, tan, kind = [x.strip() for x in scope_val.split("·")]
+                        res = itax.export_tds_fvu_file(self.path, qtr, tan, kind)
+                        status = "VALID" if res["validation"]["valid"] else "ERRORS: " + "; ".join(res["validation"]["issues"])
+                        report(d, f"FVU Working File · {status}", f"{res['disclaimer']}\n\n{res['fvu_text']}")
+
+                    form(
+                        d,
+                        "Export FVU return file",
+                        "Generates caret-delimited FH/BH/CD/DD working file and runs structural validation.",
+                        [
+                            ("Period", sorted({" · ".join((r["quarter"], r["tan"], r["tax"])) for r in records}, reverse=True))
+                        ],
+                        show,
+                        "Generate",
+                    )
+
+                def cert_pdf():
+                    import indian_tax as itax
+
+                    def show(eref):
+                        data = itax.render_tax_certificate_pdf(self.path, eref)
+                        save_bytes(d, "Save certificate PDF", f"certificate-{eref}.pdf", data)
+
+                    form(
+                        d,
+                        "TDS/TCS certificate PDF",
+                        "Generates Form 16A / 27D / 131 / 133 working-copy PDF.",
+                        [("Entry ref", [r["ref"] for r in records])],
+                        show,
+                        "Export PDF",
+                    )
+
+                menu_button(
+                    top,
+                    "Tax tools",
+                    ([("Shared challan…", shared_challan)] if writable else [])
+                    + [("Export FVU return…", export_fvu), ("Certificate PDF…", cert_pdf)],
+                    lambda fn: checked(top, fn),
+                ).pack(side="left", padx=3)
             link("Official utilities ↗", lambda: webbrowser.open(wh.UTILITY))

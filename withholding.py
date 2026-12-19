@@ -80,6 +80,21 @@ def entries(db):
             item["challans"].append(r)
         else:
             item["cert"] = r["number"]
+    if db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tax_challan_allocations'"
+    ).fetchone():
+        for entry_ref, amt, cin, day, cref in db.execute(
+            """SELECT a.entry_ref, a.amount_paise, c.cin, c.day, c.ref
+               FROM tax_challan_allocations a
+               JOIN tax_challans c ON c.id = a.challan_id
+               ORDER BY c.day, c.id"""
+        ).fetchall():
+            item = rows.get(b.key(entry_ref))
+            if item:
+                item["paid"] += amt
+                item["challans"].append(
+                    dict(ref=cref, day=day, entry=item["ref"], paid=amt, cin=cin)
+                )
     return rows
 
 

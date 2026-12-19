@@ -7,7 +7,7 @@ from tkinter import messagebox
 import certifi
 from engine import HOME
 
-VERSION = "5.6.2"
+VERSION = "6.0.0"
 ROOT = HOME / "updates"
 REPO = "Hootsworth/Bankbridge"
 LIMIT = 300 * 1024**2
@@ -182,7 +182,14 @@ def stage(info):
         if code != 0 or not result.exists() or result.read_text() != v:
             raise ValueError("The staged build failed its startup check.")
         target = ROOT / (v + "-" + digest[:16] + "-" + os.urandom(4).hex())
-        folder.rename(target)
+        for attempt in range(20):
+            try:
+                folder.rename(target)
+                break
+            except PermissionError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.25)
         return target
 
 

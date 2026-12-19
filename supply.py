@@ -10,7 +10,9 @@ TYPES = (
     "Nil",
     "Composition",
     "Export without payment",
+    "Export with payment",
     "SEZ without payment",
+    "SEZ with payment",
     "Advance",
     "Credit note",
     "Debit note",
@@ -96,6 +98,9 @@ def calculate(
     amount,
     original="",
     note="",
+    *,
+    qty_milli=1000,
+    specific_cess_paise=0,
 ):
     b.valid_date(db, dt)
     b.label(ref)
@@ -108,19 +113,24 @@ def calculate(
     recipient = registers.gstin(recipient)
     if recipient:
         state(recipient[:2])
-    if kind == "Export without payment":
+    if kind in ("Export without payment", "Export with payment"):
         if place != "96" or recipient:
             raise ValueError(
                 "For exports enter place code 96 and leave the recipient GSTIN blank."
             )
     else:
         state(place)
-    local = place == reg["gstin"][:2]
-    if kind == "SEZ without payment" and (not recipient or not note.strip()):
+    local = place == reg["gstin"][:2] and kind not in (
+        "SEZ without payment",
+        "SEZ with payment",
+        "Export without payment",
+        "Export with payment",
+    )
+    if kind in ("SEZ without payment", "SEZ with payment") and (not recipient or not note.strip()):
         raise ValueError(
             "Add the SEZ GSTIN and a reference confirming authorised operations."
         )
-    if kind == "Export without payment" and not note.strip():
+    if kind in ("Export without payment", "Export with payment") and not note.strip():
         raise ValueError("Record the supporting export reference.")
     if kind == "Reverse charge" and not recipient:
         raise ValueError("This workflow requires a registered reverse-charge customer.")
@@ -163,7 +173,14 @@ def calculate(
         )
     if kind == "Nil" and (rule["gst"] or rule["cess"]):
         raise ValueError("Nil supplies require a zero rate and zero cess.")
-    taxed = kind in ("Taxable", "Advance", "Credit note", "Debit note")
+    taxed = kind in (
+        "Taxable",
+        "Advance",
+        "Credit note",
+        "Debit note",
+        "Export with payment",
+        "SEZ with payment",
+    )
     if not taxed and pricing == "Inclusive":
         raise ValueError(
             "Use Exclusive when no tax is being collected from the customer."
@@ -175,6 +192,8 @@ def calculate(
         pricing == "Inclusive",
         local,
     )
+    if taxed and specific_cess_paise > 0:
+        parts[4] += op.portion(int(specific_cess_paise), int(qty_milli), 1000)
     if kind == "Credit note":
         remaining = prior["parts"].copy()
         for r in op.events(db, "Supply"):

@@ -1,8 +1,21 @@
-# Lakeside Books 5.6.2
+# Lakeside Books 6.0.0
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
 
-5.6.2 introduces schema v4 with additive commercial, address, and unit-conversion tables and reversible `v4 → v3` rollback (`Company → Schema & migrations`).
+6.0.0 introduces schema v6 with additive Job work, Employee/Payroll, and Indian Tax/Statutory tables and reversible `v6 → v5 → v4 → v3 → v2` rollback (`Company → Schema & migrations`).
+
+## Phase 4 · Indian taxation & statutory reporting (6.0.0)
+
+- **Inward GST, RCM, Sec 17(5) & partial advances** (`Operations → Tax centre → Tax tools`): record inward GST with regular ITC, reverse charge (RCM output liability + ITC), Sec 17(5) blocked credit capitalization, specific-unit cess, Export/SEZ with payment (IGST), partial GST advance adjustments across invoices, and quarterly Composition CMP-08 summaries.
+- **GSTR-1/1A/3B/2B & statutory ITC offset**: export offline GSTN-structured GSTR-1 and GSTR-3B JSON with SHA-256 digests, GSTR-1A amendment deltas, and GSTR-2B ITC CSV reconciliation. GSTR-3B applies strict Sec 49 / Rule 88A offset (RCM paid 100% in cash, IGST ITC exhausted first, no CGST↔SGST cross-utilization, and only matched & Eligible-reviewed 2B ITC claimed).
+- **Shared TDS/TCS challans, certificates & FVU**: deposit one shared bank challan across multiple TDS/TCS entries (same TAN & tax type), export Form 16A/27D/131/133 working-copy PDFs, and generate/validate caret-delimited NSDL/Protean FVU (`FH`/`BH`/`CD`/`DD`) files offline.
+- **MSME, Schedule III & statutory audit pack** (`Operations → Compliance → Statutory`): enforce Sec 15 (15d default, max 45d written agreement), calculate Sec 16 compound monthly interest (3× RBI Bank Rate), Sec 43B(h) disallowance, MCA MSME Form-1 CSV, complete Schedule III Division I Balance Sheet/P&L/Notes with ageing, and signed Form 3CD / MCA Rule 11(g) audit packs.
+
+## Phase 3 · Job work, employees & payroll (5.7–6.0)
+
+- **Job work & production extensions** (`Operations → Job work…`, `Operations → Inventory → More`): track Job Work Out (subcontractors) and Job Work In (off-balance-sheet customer custody), finish with fee capitalization, unused returns, process losses, GST Sec 143 (`> 365 days`) ageing alerts, partial production finish, WIP write-offs, order cancellation, and recursive multi-level MRP.
+- **Employees & attendance** (`Operations → Employees & attendance…`): manage groups, shifts, effective-dated salary revisions, FY leave balances, bulk attendance, overtime, piece-rate production pay, and exact mid-month proration.
+- **Payroll & compliance** (`Operations → Payroll & compliance…`): run idempotent payroll posting a single aggregate balanced journal, generate `fpdf2` payslip PDFs, recover employee advances, export bank advice CSV, process full & final settlements, enforce independent `payroll_access` permissions, and compute period/state-specific PF, ESI, PT, and TDS with EPFO ECR, ESIC, PT, and Form 24Q working papers.
 
 ## Phase 2 · Unified inventory, invoicing, orders, POS and GST (5.6.2)
 

@@ -9,7 +9,7 @@ from tax_returns import fingerprint
 
 SCALE = 1000
 METHODS = ("FIFO", "Moving average", "Batch average")
-STATES = ("Available", "Quarantine", "Transit", "Consignment", "Customer owned")
+STATES = ("Available", "Quarantine", "Transit", "Consignment", "Customer owned", "Job work")
 STOCK = "Stock control"
 WIP = "Production WIP"
 COST = "Cost of goods sold"
@@ -34,6 +34,11 @@ KINDS = (
     "Finish",
     "Return in",
     "Return out",
+    "Job loss",
+    "Job finish",
+    "Partial finish",
+    "Write off",
+    "Cancel order",
 )
 
 
@@ -293,8 +298,8 @@ def order(path, ref, dt, recipe, batches):
 def loc(warehouse, bin, state, holder=""):
     require(state in STATES, "Choose a recognised stock status.")
     require(
-        bool(holder) == (state in ("Customer owned", "Consignment", "Transit")),
-        "Give the holder for customer-owned, transit or consignment stock only.",
+        bool(holder) == (state in ("Customer owned", "Consignment", "Transit", "Job work")),
+        "Give the holder for customer-owned, transit, consignment or job-work stock only.",
     )
     return [b.key(warehouse), b.key(bin), state, b.key(holder) if holder else ""]
 
@@ -328,7 +333,9 @@ class Stock:
                 overhead=0,
                 recovered=0,
                 actual=None,
+                partial_finished_milli=0,
                 closed=False,
+                cancelled=False,
             )
             for r in op.events(db, ORDER, end=end)
         }
@@ -413,7 +420,16 @@ class Stock:
             lines[a] += amount
             lines[z] -= amount
 
-        if action in ("Consume", "Overhead", "By-product", "Scrap", "Finish"):
+        if action in (
+            "Consume",
+            "Overhead",
+            "By-product",
+            "Scrap",
+            "Finish",
+            "Partial finish",
+            "Write off",
+            "Cancel order",
+        ):
             job = self.jobs.get(link)
             require(
                 job and job["day"] <= dt and not job["closed"],
@@ -423,6 +439,20 @@ class Stock:
             job["overhead"] += v
             job["cost"] += v
             debit(WIP, "Conversion payable", v)
+        elif action == "Write off":
+            require(
+                0 < v <= job["cost"],
+                f"Write-off exceeds remaining WIP of ₹{b.rupees(job['cost'])}.",
+            )
+            job["cost"] -= v
+            debit(LOSS, WIP, v)
+        elif action == "Cancel order":
+            w = job["cost"]
+            job["cost"] = 0
+            job["closed"] = True
+            job["cancelled"] = True
+            if w > 0:
+                debit(LOSS, WIP, w)
         else:
             key = place(r)
             batch = key[1]
@@ -431,6 +461,8 @@ class Stock:
             incoming = action in (
                 "Receive",
                 "Finish",
+                "Partial finish",
+                "Job finish",
                 "By-product",
                 "Scrap",
                 "Custody in",
@@ -479,12 +511,62 @@ class Stock:
                         f"Consume the full recipe first. Required {job['needs']}, consumed {dict(job['used'])}.",
                     )
                     v = job["cost"]
+                    job["partial_finished_milli"] += n
+                    total_fin = job["partial_finished_milli"]
                     job.update(
-                        actual=n // SCALE if n % SCALE == 0 else n / SCALE,
+                        actual=total_fin // SCALE if total_fin % SCALE == 0 else total_fin / SCALE,
                         cost=0,
                         closed=True,
                     )
                     debit(STOCK, WIP, v)
+                elif action == "Partial finish":
+                    require(
+                        job["sku"] == k,
+                        "Finished SKU differs from the production order.",
+                    )
+                    require(
+                        n > 0 and job["cost"] > 0,
+                        "Partial finish requires positive quantity and open WIP cost.",
+                    )
+                    if v > 0:
+                        require(
+                            v <= job["cost"],
+                            f"Allocated cost exceeds remaining WIP of ₹{b.rupees(job['cost'])}.",
+                        )
+                    else:
+                        rem_milli = max(n, job["planned"] * SCALE - job["partial_finished_milli"])
+                        v = op.portion(job["cost"], n, rem_milli)
+                    job["cost"] -= v
+                    job["partial_finished_milli"] += n
+                    total_fin = job["partial_finished_milli"]
+                    job["actual"] = total_fin // SCALE if total_fin % SCALE == 0 else total_fin / SCALE
+                    debit(STOCK, WIP, v)
+                elif action == "Job finish":
+                    inputs = r.get("inputs") or []
+                    require(inputs, "Job finish requires consumed input materials.")
+                    raw_cost = 0
+                    for inp in inputs:
+                        in_sku = inp["sku"]
+                        in_batch = inp["batch"]
+                        in_qty = inp["qty_milli"]
+                        in_loc = inp["location"]
+                        require(
+                            in_loc[2] == "Job work",
+                            "Job finish inputs must be consumed from Job work status.",
+                        )
+                        in_key = (in_sku, in_batch, *in_loc)
+                        in_free = self.bins_milli[in_key] - self.reserved_milli[in_key]
+                        require(
+                            in_qty > 0 and in_qty <= in_free,
+                            f"{in_sku} · {in_batch} has {format_milli(in_free)} free at contractor, requested {format_milli(in_qty)}.",
+                        )
+                        self.bins_milli[in_key] -= in_qty
+                        self._sync_bin(in_key)
+                        raw_cost += self.take(in_sku, in_batch, in_qty)
+                    fee = v
+                    v = raw_cost + fee
+                    if fee > 0:
+                        debit(STOCK, r["party"], fee)
                 elif action in ("Scrap", "By-product"):
                     require(
                         k != job["sku"] and k not in job["needs"],
@@ -578,6 +660,12 @@ class Stock:
                             debit(COST, STOCK, cost)
                         elif action == "Return out":
                             debit(r["party"], STOCK, cost)
+                        elif action == "Job loss":
+                            require(
+                                state == "Job work",
+                                "Job loss requires stock in Job work status.",
+                            )
+                            debit("Job work loss", STOCK, cost)
                         elif action == "Consume":
                             job["used_milli"][k] += n
                             job["used"][k] = (
@@ -602,6 +690,7 @@ ROOTS = {
     WIP: "Other assets",
     COST: "Purchases",
     LOSS: "Other expenses",
+    "Job work loss": "Other expenses",
     "Conversion payable": "Other liabilities",
     "Sales": "Sales",
 }
@@ -644,7 +733,7 @@ def move(
     confirmed=None,
 ):
     require(action in KINDS, "Choose a stock movement.")
-    with op.edit(path, dt, action in ("Count", "Overhead")) as db:
+    with op.edit(path, dt, action in ("Count", "Overhead", "Write off", "Cancel order")) as db:
         before = Stock(db)
         if not before.rows:
             for ledger in (STOCK, WIP):
@@ -672,7 +761,7 @@ def move(
         )
         k = ""
         n = v = 0
-        if action != "Overhead":
+        if action not in ("Overhead", "Write off", "Cancel order"):
             it = lookup(before.items, sku)
             k = it["ref"]
             batch = b.key(batch)
@@ -702,10 +791,20 @@ def move(
             party = b.resolve_account(db, party, allow_archived=False)
         if action == "Sell":
             v = op.portion(quote(db, k, listing, dt, 1), base_milli, SCALE) if scale == SCALE else quote(db, k, listing, dt, n)
-        elif action in ("Overhead", "Receive", "By-product", "Scrap", "Count", "Return in"):
+        elif action in (
+            "Overhead",
+            "Receive",
+            "By-product",
+            "Scrap",
+            "Count",
+            "Return in",
+            "Write off",
+        ):
             v = op.money(
                 value or "0", "Total INR", action in ("Count", "Scrap", "By-product")
             )
+        elif action == "Partial finish":
+            v = op.money(value, "Allocated WIP INR", True) if value else 0
         else:
             require(
                 not value, "This movement derives its cost from the stock register."
@@ -720,6 +819,9 @@ def move(
         if action in (
             "Consume",
             "Finish",
+            "Partial finish",
+            "Write off",
+            "Cancel order",
             "Overhead",
             "By-product",
             "Scrap",
@@ -963,3 +1065,97 @@ def stock_return(path, ref, dt, original_ref, qty, location, reason, *, unit="Ba
                 f"{ledger} differs from register by ₹{b.rupees(actual-expected)}.",
             )
         return dict(seq=seq, action=act, value_paise=abs(diff.get(b.key(STOCK), 0)))
+
+
+def partial_finish(path, ref, dt, order_ref, sku, batch, qty, location, *, allocated_cost="", pack="Base"):
+    """Receive partial finished output from an open production order without closing it."""
+    return move(
+        path,
+        ref,
+        dt,
+        "Partial finish",
+        sku=sku,
+        batch=batch,
+        qty=str(qty),
+        location=location,
+        pack=pack,
+        value=str(allocated_cost) if allocated_cost else "",
+        link=order_ref,
+    )
+
+
+def write_off_wip(path, ref, dt, order_ref, amount, reason=""):
+    """Write off spoiled or lost WIP cost against Stock differences (Owner only)."""
+    return move(
+        path,
+        ref,
+        dt,
+        "Write off",
+        value=str(amount),
+        link=order_ref,
+        reason=reason,
+    )
+
+
+def cancel_order(path, ref, dt, order_ref, reason=""):
+    """Cancel an open production order and write off any remaining WIP balance (Owner only)."""
+    return move(
+        path,
+        ref,
+        dt,
+        "Cancel order",
+        link=order_ref,
+        reason=reason,
+    )
+
+
+def mrp_plan(path, recipe_ref, batches, as_of=None):
+    """Multi-level BOM explosion comparing gross demand against free unexpired stock."""
+    end = b.iso(as_of) if as_of else "9999-12-31"
+    times = units(str(batches))
+    with b.transaction(path) as db:
+        state = Stock(db, end)
+        recipes_by_sku = {}
+        for r in op.events(db, BOM):
+            recipes_by_sku.setdefault(r["sku"], r)
+        root_recipe = op.find(db, BOM, recipe_ref)
+
+        gross = defaultdict(int)
+        levels = {}
+
+        def explode(bom, factor_milli, depth, stack):
+            output_milli = bom["output"] * SCALE
+            for in_sku, in_qty in bom["inputs"].items():
+                req_milli = op.portion(in_qty * SCALE, factor_milli, output_milli)
+                gross[in_sku] += req_milli
+                levels[in_sku] = max(levels.get(in_sku, 0), depth)
+                sub = recipes_by_sku.get(in_sku)
+                if sub and in_sku not in stack:
+                    explode(sub, req_milli, depth + 1, stack | {in_sku})
+
+        explode(root_recipe, times * root_recipe["output"] * SCALE, 1, {root_recipe["sku"]})
+
+        out = []
+        for sku_key, req_milli in sorted(gross.items(), key=lambda kv: (levels[kv[0]], kv[0])):
+            it = state.items[sku_key]
+            avail_milli = sum(
+                m - state.reserved_milli[k]
+                for k, m in state.bins_milli.items()
+                if k[0] == sku_key
+                and k[4] == "Available"
+                and not expired(state.expiry.get(k[:2]), end)
+            )
+            shortfall = max(0, req_milli - avail_milli)
+            out.append(
+                dict(
+                    level=levels[sku_key],
+                    sku=sku_key,
+                    name=it["name"],
+                    unit=it["unit"],
+                    gross_milli=req_milli,
+                    available_milli=avail_milli,
+                    shortfall_milli=shortfall,
+                    make_or_buy="Make" if sku_key in recipes_by_sku else "Buy",
+                )
+            )
+        return out

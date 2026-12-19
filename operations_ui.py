@@ -11,14 +11,18 @@ from tax_ui import TaxCentre
 
 
 from stock_ui import StockView
+from payroll_ui import PayrollView
 
 
-class Operations(TaxCentre, StockView):
+class Operations(TaxCentre, StockView, PayrollView):
     def ops_menu(self, head):
         from local_ui import checked
 
         choices = [
             ("Inventory…", self.stock),
+            ("Job work…", self.job_work),
+            ("Employees & attendance…", self.employees_view),
+            ("Payroll & compliance…", self.payroll_view),
             ("Integrated POS…", self.integrated_pos),
             ("Compliance…", self.compliance),
             ("Counter sales", self.counter_sales),

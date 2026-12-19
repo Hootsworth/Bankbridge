@@ -297,7 +297,7 @@ class Phase2Tests(unittest.TestCase):
         clean = self.dir / "clean.lakeside"
         lb.setup(clean, "Clean Co", D)
         with closing(sqlite3.connect(clean)) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], b.SCHEMA_VERSION)
 
         uc.add_address(clean, "Receivables", "Main", "Both", "1 Park Street")
         with self.assertRaisesRegex(ValueError, "address"):
@@ -310,10 +310,10 @@ class Phase2Tests(unittest.TestCase):
             self.assertIsNone(
                 db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='commercial_docs'").fetchone()
             )
-        # Re-opening with write automatically upgrades v3 -> v4 again
+        # Re-opening with write automatically upgrades v3 -> latest schema again
         lb.add(clean, "Extra", "Customers")
         with closing(sqlite3.connect(clean)) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], b.SCHEMA_VERSION)
 
 
 if __name__ == "__main__":

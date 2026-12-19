@@ -6,7 +6,7 @@ Research baseline · 18 December 2026 · [Apache-2.0](LICENSE) · [Try the first
 
 **First customer.** An INR service firm with one company, one owner, a bookkeeper and an external accountant. Start with a month of non-tax sample transactions. Add an Indian GST-registered service firm, a distributor, a manufacturer and a multi-branch employer in that order. An accountant signs off on the scope actually tested for each pilot.
 
-**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. Desktop 5.6.1 adds Phase 1 accounting, voucher lifecycle, data integrity and governance on schema v3 (permanent ledger IDs, safe renaming, aliases, archival, custom voucher types, concurrent numbering series, drafts/optional/postdated/auto-reversing vouchers, comparative statements, full drill-down, tamper-evident audit chain, Ed25519 signed exports, maker-checker approvals, backup and Owner access recovery codes, reversible v3→v2 rollback, normalized `journal_lines`, and unified Books/Tally preview). Desktop 5.6.2 adds Phase 2 unified commerce on schema v4 (single-transaction multi-item sales/purchase invoices integrating inventory, landed freight, COGS, GST/RCM, GSTR-1/3B `Supply` events, party outstanding and bilingual PDFs; auto-reserving orders with partial fulfilment, linked returns/replacements; multiple party addresses; shift-linked integrated POS; fractional milli-unit quantities, unit conversions, bulk serial receipts, stock returns; and reversible v4→v3 rollback). Tally Connect remains separate with explicit single-destination posting.
+**What exists.** The 1.9 desktop app prepares bank and invoice vouchers, compares selected B2B data, schedules entries and helps send XML to Tally. Its local history tells us what Lakeside attempted. It cannot establish a company's balances. Desktop 5.6.1 adds Phase 1 accounting, voucher lifecycle, data integrity and governance on schema v3. Desktop 5.6.2 adds Phase 2 unified commerce on schema v4. Desktop 6.0.0 adds Phases 3 & 4 on schema v6: Job Work Out/In (GST Sec 143 ageing) & E5 production extensions, employee management/attendance/salary revisions, idempotent payroll with payslips/advances/F&F, period/state PF/ESI/PT/TDS with independent `payroll_access`, inward GST/RCM/Sec 17(5)/specific-unit cess, Export/SEZ with payment, partial GST advances, Composition CMP-08, GSTR-1/1A/3B/2B offline JSON & Sec 49/Rule 88A ITC offset, shared TDS/TCS challans, Form 16A/27D PDFs, NSDL/Protean FVU generator/validator, MSME Sec 15/16/43B(h)/Form-1, Schedule III Division I financial statements, signed Form 3CD/MCA Rule 11(g) audit packs, and reversible v6→v5→v4→v3→v2 rollback. Tally Connect remains separate with explicit single-destination posting.
 
 ## How we measure replacement
 
@@ -68,7 +68,7 @@ Compare [import formats](https://help.tallysolutions.com/import-data-from-xml-or
 
 ## Stage D · India compliance
 
-**5.0–5.1** · D6 has supplier classification and dates, historical audit extracts and a Division I grouping worksheet. Professional review, full reporting formats and historical statutory rules remain open. D7 stores review, authorisation and external evidence locally. No provider connector, signing or online submission is enabled.
+**6.0.0 offline tax & statutory prototype** · D1–D6 add inward GST/RCM/Sec 17(5)/specific-unit cess, Export/SEZ with payment, partial advance adjustments, Composition CMP-08, offline GSTR-1/1A/3B/2B JSON & Sec 49/Rule 88A ITC offset, shared TDS/TCS challans, certificate PDFs, NSDL/Protean FVU caret export/validator, MSME Sec 15/16/43B(h)/Form-1, Schedule III Division I statements, and signed Form 3CD/MCA Rule 11(g) audit packs. Live portal submission, IRP/e-way bill APIs, digital signing, and CA certification remain open.
 
 **4.7–4.9 prototypes** · D3 covers local GST comparisons and recorded decisions on normalized snapshots. Complete return tables and independent accountant validation remain open. D4 supports simulation and manual external evidence only. Generation, lookup and cancellation through an approved provider still require a sandbox. D5 covers annual rules, linked postings and quarterly working papers for a resident subset. Official file generation, FVU execution and independent period-specific checks remain open.
 
@@ -88,7 +88,7 @@ Start research alongside A. Use the [GST setup guide](https://help.tallysolution
 
 ## Stage E · Distribution and manufacturing
 
-**5.2–5.6.2** · E1–E5 support warehouse and batch tracking, backdated costing, reservations and one-stage production. Release 5.6.2 integrates multi-item sales/purchase invoices, auto-reserving orders, returns/replacements, multiple party addresses, POS, and GST into single atomic transactions, and adds fractional milli-unit quantities, unit conversions, bulk serial receipt, and stock returns. See [Books](BOOKS.md#inventory-and-production) for constraints. Multi-stage production and job work remain planned.
+**5.2–6.0.0** · E1–E6 support warehouse and batch tracking, backdated costing, reservations, partial finish, WIP write-off, cancellation, multi-level MRP, unified multi-item invoices/orders/POS/GST, fractional milli-unit quantities, unit conversions, bulk serial receipt, stock returns, and Job Work Out/In with contractor custody reconciliation and GST Sec 143 ageing alerts. See [Books](BOOKS.md#phase-3--job-work-employees--payroll-5760).
 
 Compare [inventory](https://help.tallysolutions.com/tally/inventory-tally/), [manufacturing](https://help.tallysolutions.com/manufacturing/) and [job work](https://help.tallysolutions.com/tally-prime/inventory/job-work-tally/).
 
@@ -102,6 +102,8 @@ Compare [inventory](https://help.tallysolutions.com/tally/inventory-tally/), [ma
 | E6 | Job work in/out, subcontractors, material ageing and returns | Reconcile material held by each contractor through partial returns and losses. |
 
 ## Stage F · Payroll and people
+
+**6.0.0 prototype** · F1–F3 add employee groups, shifts, effective-dated salary revisions, FY leave balances, bulk attendance, overtime, piece-rate pay, mid-month proration, idempotent payroll runs with aggregate journals, `fpdf2` payslip PDFs, advances, bank advice CSV, full & final settlements, period/state PF/ESI/PT/TDS calculators & working papers, and independent `payroll_access` permissions. Independent statutory review remains open.
 
 Use [payroll setup](https://help.tallysolutions.com/payroll-setup/) and [payroll features](https://help.tallysolutions.com/tally-prime/payroll/payroll-features-of-tally-erp-tally/) as the workflow baseline.
 

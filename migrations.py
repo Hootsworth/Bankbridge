@@ -1,4 +1,4 @@
-"""Versioned schema upgrades (v1 -> v2 -> v3) and reversible rollback (v3 -> v2)."""
+"""Versioned schema upgrades (v1 -> v2 -> v3 -> v4 -> v5) and reversible rollback."""
 
 import hashlib
 import json
@@ -7,8 +7,8 @@ from pathlib import Path
 import sqlite3
 from contextlib import closing
 
-SCHEMA_VERSION = 4
-SUPPORTED_VERSIONS = (1, 2, 3, 4)
+SCHEMA_VERSION = 6
+SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6)
 
 BUILTIN_TYPES = (
     "Payment",
@@ -272,6 +272,367 @@ V4_CHECKSUM = hashlib.sha256(
     "\n".join(V4_TABLE_STATEMENTS + V4_INDEX_STATEMENTS).encode("utf-8")
 ).hexdigest()
 
+V5_TABLE_STATEMENTS = (
+    """CREATE TABLE IF NOT EXISTS jobwork_orders(
+        id INTEGER PRIMARY KEY,
+        ref TEXT UNIQUE NOT NULL,
+        direction TEXT NOT NULL,
+        day TEXT NOT NULL,
+        due_day TEXT NOT NULL DEFAULT '',
+        contractor_code TEXT NOT NULL REFERENCES accounts(code),
+        output_sku TEXT NOT NULL DEFAULT '',
+        planned_milli INTEGER NOT NULL DEFAULT 0,
+        processing_fee_paise INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'Open',
+        memo TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS jobwork_moves(
+        id INTEGER PRIMARY KEY,
+        order_id INTEGER NOT NULL REFERENCES jobwork_orders(id),
+        ref TEXT UNIQUE NOT NULL,
+        day TEXT NOT NULL,
+        move_type TEXT NOT NULL,
+        sku TEXT NOT NULL,
+        batch TEXT NOT NULL DEFAULT '',
+        qty_milli INTEGER NOT NULL,
+        location TEXT NOT NULL DEFAULT '',
+        value_paise INTEGER NOT NULL DEFAULT 0,
+        loss_type TEXT NOT NULL DEFAULT '',
+        seq INTEGER REFERENCES journal(seq),
+        memo TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS payroll_access(
+        user_name TEXT PRIMARY KEY,
+        level TEXT NOT NULL,
+        granted_by TEXT NOT NULL,
+        granted_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS employee_groups(
+        name TEXT PRIMARY KEY,
+        department TEXT NOT NULL DEFAULT '',
+        cost_centre TEXT NOT NULL DEFAULT '',
+        active INTEGER NOT NULL DEFAULT 1
+    )""",
+    """CREATE TABLE IF NOT EXISTS employees(
+        id INTEGER PRIMARY KEY,
+        emp_code TEXT UNIQUE NOT NULL,
+        name TEXT NOT NULL,
+        group_name TEXT NOT NULL DEFAULT 'General',
+        designation TEXT NOT NULL DEFAULT '',
+        join_date TEXT NOT NULL,
+        exit_date TEXT NOT NULL DEFAULT '',
+        state_code TEXT NOT NULL DEFAULT '27',
+        pan TEXT NOT NULL DEFAULT '',
+        uan TEXT NOT NULL DEFAULT '',
+        esic_no TEXT NOT NULL DEFAULT '',
+        bank_account TEXT NOT NULL DEFAULT '',
+        ifsc TEXT NOT NULL DEFAULT '',
+        tax_regime TEXT NOT NULL DEFAULT 'New',
+        pf_applicable INTEGER NOT NULL DEFAULT 1,
+        esi_applicable INTEGER NOT NULL DEFAULT 1,
+        pt_applicable INTEGER NOT NULL DEFAULT 1,
+        status TEXT NOT NULL DEFAULT 'Active',
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS shifts(
+        name TEXT PRIMARY KEY,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL,
+        work_hours_milli INTEGER NOT NULL,
+        grace_mins INTEGER NOT NULL DEFAULT 0,
+        overtime_mult_bps INTEGER NOT NULL DEFAULT 15000
+    )""",
+    """CREATE TABLE IF NOT EXISTS salary_structures(
+        id INTEGER PRIMARY KEY,
+        emp_id INTEGER NOT NULL REFERENCES employees(id),
+        effective_from TEXT NOT NULL,
+        basic_paise INTEGER NOT NULL,
+        hra_paise INTEGER NOT NULL DEFAULT 0,
+        allowances_json TEXT NOT NULL DEFAULT '{}',
+        piece_rate_paise INTEGER NOT NULL DEFAULT 0,
+        overtime_hourly_paise INTEGER NOT NULL DEFAULT 0,
+        reason TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        UNIQUE(emp_id, effective_from)
+    )""",
+    """CREATE TABLE IF NOT EXISTS attendance(
+        id INTEGER PRIMARY KEY,
+        emp_id INTEGER NOT NULL REFERENCES employees(id),
+        day TEXT NOT NULL,
+        status TEXT NOT NULL,
+        shift_name TEXT NOT NULL DEFAULT '',
+        hours_milli INTEGER NOT NULL DEFAULT 0,
+        overtime_milli INTEGER NOT NULL DEFAULT 0,
+        units_produced_milli INTEGER NOT NULL DEFAULT 0,
+        note TEXT NOT NULL DEFAULT '',
+        UNIQUE(emp_id, day)
+    )""",
+    """CREATE TABLE IF NOT EXISTS leave_balances(
+        emp_id INTEGER NOT NULL REFERENCES employees(id),
+        leave_type TEXT NOT NULL,
+        fy TEXT NOT NULL,
+        opening_milli INTEGER NOT NULL DEFAULT 0,
+        accrued_milli INTEGER NOT NULL DEFAULT 0,
+        used_milli INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(emp_id, leave_type, fy)
+    )""",
+    """CREATE TABLE IF NOT EXISTS pay_heads(
+        name TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        calc_type TEXT NOT NULL,
+        ledger_code TEXT NOT NULL REFERENCES accounts(code),
+        taxable INTEGER NOT NULL DEFAULT 1,
+        pf_wage INTEGER NOT NULL DEFAULT 0,
+        esi_wage INTEGER NOT NULL DEFAULT 0,
+        active INTEGER NOT NULL DEFAULT 1
+    )""",
+    """CREATE TABLE IF NOT EXISTS employee_advances(
+        id INTEGER PRIMARY KEY,
+        emp_id INTEGER NOT NULL REFERENCES employees(id),
+        ref TEXT UNIQUE NOT NULL,
+        day TEXT NOT NULL,
+        amount_paise INTEGER NOT NULL,
+        monthly_deduction_paise INTEGER NOT NULL,
+        balance_paise INTEGER NOT NULL,
+        bank_code TEXT NOT NULL REFERENCES accounts(code),
+        seq INTEGER UNIQUE REFERENCES journal(seq),
+        status TEXT NOT NULL DEFAULT 'Open',
+        memo TEXT NOT NULL DEFAULT ''
+    )""",
+    """CREATE TABLE IF NOT EXISTS payroll_runs(
+        id INTEGER PRIMARY KEY,
+        ref TEXT UNIQUE NOT NULL,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        pay_date TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Draft',
+        gross_paise INTEGER NOT NULL DEFAULT 0,
+        deductions_paise INTEGER NOT NULL DEFAULT 0,
+        employer_contrib_paise INTEGER NOT NULL DEFAULT 0,
+        net_paise INTEGER NOT NULL DEFAULT 0,
+        seq INTEGER UNIQUE REFERENCES journal(seq),
+        payment_seq INTEGER UNIQUE REFERENCES journal(seq),
+        payment_day TEXT NOT NULL DEFAULT '',
+        bank_code TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        UNIQUE(period_start, period_end)
+    )""",
+    """CREATE TABLE IF NOT EXISTS payroll_items(
+        id INTEGER PRIMARY KEY,
+        run_id INTEGER NOT NULL REFERENCES payroll_runs(id),
+        emp_id INTEGER NOT NULL REFERENCES employees(id),
+        paid_days_milli INTEGER NOT NULL,
+        lop_days_milli INTEGER NOT NULL,
+        total_days_milli INTEGER NOT NULL,
+        basic_paise INTEGER NOT NULL,
+        hra_paise INTEGER NOT NULL,
+        other_earnings_paise INTEGER NOT NULL,
+        overtime_paise INTEGER NOT NULL,
+        production_paise INTEGER NOT NULL,
+        bonus_paise INTEGER NOT NULL,
+        arrears_paise INTEGER NOT NULL,
+        reimbursement_paise INTEGER NOT NULL,
+        gross_paise INTEGER NOT NULL,
+        pf_emp_paise INTEGER NOT NULL,
+        esi_emp_paise INTEGER NOT NULL,
+        pt_paise INTEGER NOT NULL,
+        tds_paise INTEGER NOT NULL,
+        advance_recovery_paise INTEGER NOT NULL,
+        other_deductions_paise INTEGER NOT NULL,
+        total_deductions_paise INTEGER NOT NULL,
+        pf_er_paise INTEGER NOT NULL,
+        esi_er_paise INTEGER NOT NULL,
+        net_paise INTEGER NOT NULL,
+        breakdown_json TEXT NOT NULL,
+        payslip_pdf BLOB,
+        UNIQUE(run_id, emp_id)
+    )""",
+    """CREATE TABLE IF NOT EXISTS employee_settlements(
+        id INTEGER PRIMARY KEY,
+        emp_id INTEGER NOT NULL REFERENCES employees(id),
+        ref TEXT UNIQUE NOT NULL,
+        exit_date TEXT NOT NULL,
+        settle_date TEXT NOT NULL,
+        pending_salary_paise INTEGER NOT NULL DEFAULT 0,
+        leave_encashment_paise INTEGER NOT NULL DEFAULT 0,
+        gratuity_paise INTEGER NOT NULL DEFAULT 0,
+        bonus_paise INTEGER NOT NULL DEFAULT 0,
+        advance_recovery_paise INTEGER NOT NULL DEFAULT 0,
+        notice_recovery_paise INTEGER NOT NULL DEFAULT 0,
+        tds_paise INTEGER NOT NULL DEFAULT 0,
+        net_paise INTEGER NOT NULL DEFAULT 0,
+        seq INTEGER UNIQUE REFERENCES journal(seq),
+        payment_seq INTEGER UNIQUE REFERENCES journal(seq),
+        breakdown_json TEXT NOT NULL DEFAULT '{}',
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS payroll_statutory_rules(
+        id INTEGER PRIMARY KEY,
+        rule_type TEXT NOT NULL,
+        state_code TEXT NOT NULL DEFAULT '',
+        effective_from TEXT NOT NULL,
+        effective_to TEXT NOT NULL DEFAULT '',
+        config_json TEXT NOT NULL,
+        source_note TEXT NOT NULL DEFAULT '',
+        UNIQUE(rule_type, state_code, effective_from)
+    )""",
+)
+
+V5_INDEX_STATEMENTS = (
+    "CREATE INDEX IF NOT EXISTS idx_jobwork_moves_order ON jobwork_moves(order_id, day)",
+    "CREATE INDEX IF NOT EXISTS idx_attendance_emp_day ON attendance(emp_id, day)",
+    "CREATE INDEX IF NOT EXISTS idx_salary_structures_emp ON salary_structures(emp_id, effective_from)",
+    "CREATE INDEX IF NOT EXISTS idx_payroll_items_run ON payroll_items(run_id, emp_id)",
+)
+
+V5_TABLES_DROP_ORDER = (
+    "payroll_statutory_rules",
+    "employee_settlements",
+    "payroll_items",
+    "payroll_runs",
+    "employee_advances",
+    "pay_heads",
+    "leave_balances",
+    "attendance",
+    "salary_structures",
+    "shifts",
+    "employees",
+    "employee_groups",
+    "payroll_access",
+    "jobwork_moves",
+    "jobwork_orders",
+)
+
+V5_INDEXES_DROP = (
+    "idx_payroll_items_run",
+    "idx_salary_structures_emp",
+    "idx_attendance_emp_day",
+    "idx_jobwork_moves_order",
+)
+
+V5_CHECKSUM = hashlib.sha256(
+    "\n".join(V5_TABLE_STATEMENTS + V5_INDEX_STATEMENTS).encode("utf-8")
+).hexdigest()
+
+V6_TABLE_STATEMENTS = (
+    """CREATE TABLE IF NOT EXISTS inward_gst(
+        id INTEGER PRIMARY KEY,
+        ref TEXT UNIQUE NOT NULL,
+        day TEXT NOT NULL,
+        gstin TEXT NOT NULL,
+        supplier_code TEXT NOT NULL REFERENCES accounts(code),
+        supplier_gstin TEXT NOT NULL DEFAULT '',
+        supplier_type TEXT NOT NULL DEFAULT 'Registered',
+        invoice_no TEXT NOT NULL,
+        place TEXT NOT NULL,
+        hsn TEXT NOT NULL,
+        qty_milli INTEGER NOT NULL DEFAULT 1000,
+        rate_bps INTEGER NOT NULL DEFAULT 0,
+        cess_bps INTEGER NOT NULL DEFAULT 0,
+        specific_cess_paise INTEGER NOT NULL DEFAULT 0,
+        taxable_paise INTEGER NOT NULL,
+        cgst_paise INTEGER NOT NULL DEFAULT 0,
+        sgst_paise INTEGER NOT NULL DEFAULT 0,
+        igst_paise INTEGER NOT NULL DEFAULT 0,
+        cess_paise INTEGER NOT NULL DEFAULT 0,
+        total_paise INTEGER NOT NULL,
+        rcm INTEGER NOT NULL DEFAULT 0,
+        blocked_17_5 INTEGER NOT NULL DEFAULT 0,
+        itc_eligible INTEGER NOT NULL DEFAULT 1,
+        expense_code TEXT NOT NULL REFERENCES accounts(code),
+        seq INTEGER UNIQUE REFERENCES journal(seq),
+        memo TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS gst_advance_adjustments(
+        id INTEGER PRIMARY KEY,
+        ref TEXT UNIQUE NOT NULL,
+        day TEXT NOT NULL,
+        advance_ref TEXT NOT NULL,
+        invoice_ref TEXT NOT NULL,
+        taxable_paise INTEGER NOT NULL,
+        cgst_paise INTEGER NOT NULL DEFAULT 0,
+        sgst_paise INTEGER NOT NULL DEFAULT 0,
+        igst_paise INTEGER NOT NULL DEFAULT 0,
+        cess_paise INTEGER NOT NULL DEFAULT 0,
+        total_paise INTEGER NOT NULL,
+        seq INTEGER UNIQUE REFERENCES journal(seq),
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS tax_challans(
+        id INTEGER PRIMARY KEY,
+        ref TEXT UNIQUE NOT NULL,
+        cin TEXT UNIQUE NOT NULL,
+        day TEXT NOT NULL,
+        tan TEXT NOT NULL,
+        tax_type TEXT NOT NULL,
+        bsr TEXT NOT NULL,
+        serial TEXT NOT NULL,
+        bank_code TEXT NOT NULL REFERENCES accounts(code),
+        total_paise INTEGER NOT NULL,
+        seq INTEGER UNIQUE REFERENCES journal(seq),
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS tax_challan_allocations(
+        id INTEGER PRIMARY KEY,
+        challan_id INTEGER NOT NULL REFERENCES tax_challans(id),
+        entry_ref TEXT NOT NULL,
+        amount_paise INTEGER NOT NULL,
+        UNIQUE(challan_id, entry_ref)
+    )""",
+    """CREATE TABLE IF NOT EXISTS msme_terms(
+        supplier_code TEXT PRIMARY KEY REFERENCES accounts(code),
+        udyam_no TEXT NOT NULL DEFAULT '',
+        size TEXT NOT NULL DEFAULT 'Other',
+        written_agreement INTEGER NOT NULL DEFAULT 0,
+        agreement_days INTEGER NOT NULL DEFAULT 15,
+        evidence TEXT NOT NULL DEFAULT '',
+        updated_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS msme_disputes(
+        bill_ref TEXT PRIMARY KEY,
+        disputed INTEGER NOT NULL DEFAULT 1,
+        reason TEXT NOT NULL DEFAULT '',
+        day TEXT NOT NULL,
+        actor TEXT NOT NULL
+    )""",
+)
+
+V6_INDEX_STATEMENTS = (
+    "CREATE INDEX IF NOT EXISTS idx_inward_gst_period ON inward_gst(gstin, day)",
+    "CREATE INDEX IF NOT EXISTS idx_gst_adv_adj_adv ON gst_advance_adjustments(advance_ref)",
+    "CREATE INDEX IF NOT EXISTS idx_tax_challans_tan ON tax_challans(tan, tax_type, day)",
+)
+
+V6_TABLES_DROP_ORDER = (
+    "msme_disputes",
+    "msme_terms",
+    "tax_challan_allocations",
+    "tax_challans",
+    "gst_advance_adjustments",
+    "inward_gst",
+)
+
+V6_INDEXES_DROP = (
+    "idx_tax_challans_tan",
+    "idx_gst_adv_adj_adv",
+    "idx_inward_gst_period",
+)
+
+V6_CHECKSUM = hashlib.sha256(
+    "\n".join(V6_TABLE_STATEMENTS + V6_INDEX_STATEMENTS).encode("utf-8")
+).hexdigest()
+
 
 V3_CHECKSUM = hashlib.sha256(
     "\n".join(V3_TABLE_STATEMENTS + V3_INDEX_STATEMENTS + V3_TRIGGER_STATEMENTS).encode(
@@ -470,6 +831,87 @@ def _upgrade_v3_to_v4(db, *, fail_hook=None):
     )
 
 
+def _upgrade_v4_to_v5(db, *, fail_hook=None):
+    for stmt in V5_TABLE_STATEMENTS:
+        db.execute(stmt)
+    for stmt in V5_INDEX_STATEMENTS:
+        db.execute(stmt)
+    db.execute(
+        "INSERT OR IGNORE INTO employee_groups(name, department, cost_centre, active) VALUES('General', '', '', 1)"
+    )
+    db.execute(
+        "INSERT OR IGNORE INTO shifts(name, start_time, end_time, work_hours_milli, grace_mins, overtime_mult_bps) VALUES('General', '09:00', '17:00', 8000, 0, 15000)"
+    )
+    import payroll_compliance
+
+    payroll_compliance.seed_default_rules(db)
+    db.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, name, checksum) VALUES(?,?,?)",
+        (5, "phase3-jobwork-payroll-v5", V5_CHECKSUM),
+    )
+    if fail_hook is not None:
+        fail_hook()
+    db.execute("PRAGMA user_version=5")
+    prev_row = db.execute(
+        "SELECT event_hash FROM audit_chain ORDER BY event_id DESC LIMIT 1"
+    ).fetchone()
+    prev_hash = prev_row[0] if prev_row else "0" * 64
+    actor = "Local owner"
+    try:
+        actor = db.execute("SELECT actor()").fetchone()[0]
+    except sqlite3.OperationalError:
+        pass
+    cur = db.execute(
+        "INSERT INTO events(actor, action, detail) VALUES(?,?,?)",
+        (actor, "Schema upgrade", "v4 → v5"),
+    )
+    ev_id = cur.lastrowid
+    ev_stamp, ev_actor, ev_action, ev_detail = db.execute(
+        "SELECT stamp, actor, action, detail FROM events WHERE id=?", (ev_id,)
+    ).fetchone()
+    new_hash = event_digest(ev_id, prev_hash, ev_stamp, ev_actor, ev_action, ev_detail)
+    db.execute(
+        "INSERT INTO audit_chain(event_id, prev_hash, event_hash) VALUES(?,?,?)",
+        (ev_id, prev_hash, new_hash),
+    )
+
+
+def _upgrade_v5_to_v6(db, *, fail_hook=None):
+    for stmt in V6_TABLE_STATEMENTS:
+        db.execute(stmt)
+    for stmt in V6_INDEX_STATEMENTS:
+        db.execute(stmt)
+    db.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, name, checksum) VALUES(?,?,?)",
+        (6, "phase4-indian-tax-v6", V6_CHECKSUM),
+    )
+    if fail_hook is not None:
+        fail_hook()
+    db.execute("PRAGMA user_version=6")
+    prev_row = db.execute(
+        "SELECT event_hash FROM audit_chain ORDER BY event_id DESC LIMIT 1"
+    ).fetchone()
+    prev_hash = prev_row[0] if prev_row else "0" * 64
+    actor = "Local owner"
+    try:
+        actor = db.execute("SELECT actor()").fetchone()[0]
+    except sqlite3.OperationalError:
+        pass
+    cur = db.execute(
+        "INSERT INTO events(actor, action, detail) VALUES(?,?,?)",
+        (actor, "Schema upgrade", "v5 → v6"),
+    )
+    ev_id = cur.lastrowid
+    ev_stamp, ev_actor, ev_action, ev_detail = db.execute(
+        "SELECT stamp, actor, action, detail FROM events WHERE id=?", (ev_id,)
+    ).fetchone()
+    new_hash = event_digest(ev_id, prev_hash, ev_stamp, ev_actor, ev_action, ev_detail)
+    db.execute(
+        "INSERT INTO audit_chain(event_id, prev_hash, event_hash) VALUES(?,?,?)",
+        (ev_id, prev_hash, new_hash),
+    )
+
+
 def upgrade(db, *, target=SCHEMA_VERSION, fail_hook=None):
     """Upgrade database schema inside the caller's existing transaction."""
     if target not in SUPPORTED_VERSIONS:
@@ -484,8 +926,14 @@ def upgrade(db, *, target=SCHEMA_VERSION, fail_hook=None):
         _upgrade_v2_to_v3(db, fail_hook=fail_hook if target == 3 else None)
         ver = 3
     if ver == 3 and target >= 4:
-        _upgrade_v3_to_v4(db, fail_hook=fail_hook)
+        _upgrade_v3_to_v4(db, fail_hook=fail_hook if target == 4 else None)
         ver = 4
+    if ver == 4 and target >= 5:
+        _upgrade_v4_to_v5(db, fail_hook=fail_hook if target == 5 else None)
+        ver = 5
+    if ver == 5 and target >= 6:
+        _upgrade_v5_to_v6(db, fail_hook=fail_hook if target == 6 else None)
+        ver = 6
     return ver
 
 
@@ -514,12 +962,12 @@ def history(path):
 
 
 def rollback(path, target_version=2, reason="Migration rollback", *, force=False):
-    """Reversibly roll back a company file (v4 -> v3, v3 -> v2, or v4 -> v2) (Owner only)."""
+    """Reversibly roll back a company file (v6 -> v5 -> v4 -> v3 -> v2) (Owner only)."""
     import books as b
     import controls as ctl
 
-    if target_version not in (2, 3):
-        raise ValueError("Only rollback to schema version 2 or 3 is supported.")
+    if target_version not in (2, 3, 4, 5):
+        raise ValueError("Only rollback to schema version 2, 3, 4 or 5 is supported.")
     reason = b.label(reason)
     with b.transaction(path, True, owner=True) as db:
         ver = db.execute("PRAGMA user_version").fetchone()[0]
@@ -527,6 +975,63 @@ def rollback(path, target_version=2, reason="Migration rollback", *, force=False
             raise ValueError(
                 f"Company file is already at schema version {ver}."
             )
+        if ver >= 6 and target_version <= 5:
+            if not force:
+                blockers = []
+                for tbl, lbl in (
+                    ("inward_gst", "inward GST record(s)"),
+                    ("gst_advance_adjustments", "partial advance adjustment(s)"),
+                    ("tax_challans", "shared tax challan(s)"),
+                    ("msme_terms", "MSME term record(s)"),
+                ):
+                    cnt = db.execute(f"SELECT count(*) FROM {tbl}").fetchone()[0]
+                    if cnt:
+                        blockers.append(f"{cnt} {lbl}")
+                if blockers:
+                    raise ValueError(
+                        "Cannot roll back from v6 safely while v6-only data exists: "
+                        + "; ".join(blockers)
+                        + ". Remove them first or pass force=True."
+                    )
+            for idx in V6_INDEXES_DROP:
+                db.execute(f"DROP INDEX IF EXISTS {idx}")
+            for tbl in V6_TABLES_DROP_ORDER:
+                db.execute(f"DROP TABLE IF EXISTS {tbl}")
+            db.execute("DELETE FROM schema_migrations WHERE version=6")
+            db.execute("PRAGMA user_version=5")
+            ctl.audit(db, "Schema rollback", f"v6 → v5 · {reason}")
+            ver = 5
+        if ver >= 5 and target_version <= 4:
+            if not force:
+                blockers = []
+                jw = db.execute("SELECT count(*) FROM jobwork_orders").fetchone()[0]
+                if jw:
+                    blockers.append(f"{jw} job work order(s)")
+                emps = db.execute("SELECT count(*) FROM employees").fetchone()[0]
+                if emps:
+                    blockers.append(f"{emps} employee record(s)")
+                runs = db.execute("SELECT count(*) FROM payroll_runs").fetchone()[0]
+                if runs:
+                    blockers.append(f"{runs} payroll run(s)")
+                settles = db.execute(
+                    "SELECT count(*) FROM employee_settlements"
+                ).fetchone()[0]
+                if settles:
+                    blockers.append(f"{settles} final settlement(s)")
+                if blockers:
+                    raise ValueError(
+                        "Cannot roll back from v5 safely while v5-only data exists: "
+                        + "; ".join(blockers)
+                        + ". Remove them first or pass force=True."
+                    )
+            for idx in V5_INDEXES_DROP:
+                db.execute(f"DROP INDEX IF EXISTS {idx}")
+            for tbl in V5_TABLES_DROP_ORDER:
+                db.execute(f"DROP TABLE IF EXISTS {tbl}")
+            db.execute("DELETE FROM schema_migrations WHERE version=5")
+            db.execute("PRAGMA user_version=4")
+            ctl.audit(db, "Schema rollback", f"v5 → v4 · {reason}")
+            ver = 4
         if ver >= 4 and target_version <= 3:
             if not force:
                 blockers = []

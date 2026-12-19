@@ -197,11 +197,12 @@ def source_books(db, reg):
     for r in op.events(db, "Advance applied"):
         a = byref[r["advance"]]
         if a["gstin"] == reg:
+            adj_parts = r.get("parts") or [-x for x in a["parts"]]
             data[r["day"][:7]][json.dumps(["", r["ref"]])] = dict(
                 party=a["recipient"],
                 ref=r["ref"],
                 day=r["day"],
-                parts=[-x for x in a["parts"]],
+                parts=adj_parts,
                 type="Advance applied",
             )
     return data
