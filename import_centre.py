@@ -11,6 +11,7 @@ import accounting_bridge as bridge
 import books as b
 import commerce as co
 import controls
+import book_automation as auto
 import employees
 import inventory
 import local_books as lb
@@ -516,11 +517,13 @@ def bank_import(tx, db, file):
         r[0] for r in db.execute("SELECT identity FROM cleared WHERE bank=?", (code,))
     }
     candidates = defaultdict(list)
+    inactive = auto.inactive(db)
     for seq, dt, ref, n, done, _ in co.bank_rows(db, bank, "9999-12-31"):
-        if not done:
+        if not done and ref not in inactive:
             candidates[n].append((seq, dt, ref))
     seen = set()
     skipped = matches = posted = 0
+    details = []
     for i, row in enumerate(file["rows"]):
         key = co.identity(row)
         if key in seen:
@@ -541,10 +544,31 @@ def bank_import(tx, db, file):
         found = [
             x for x in choices if existing and x[2] == b.key(existing) and x[1] <= dt
         ]
+        if not found and counter and not override.get("match") and len(choices) == 1:
+            other_code = b.resolve_account(db, counter)
+            candidate = choices[0]
+            if (
+                candidate[1] == dt
+                and db.execute(
+                    "SELECT 1 FROM voucher_kind WHERE seq=? AND kind='Contra'",
+                    (candidate[0],),
+                ).fetchone()
+            ):
+                raw = db.execute(
+                    "SELECT lines FROM journal WHERE seq=?", (candidate[0],)
+                ).fetchone()[0]
+                legs = json.loads(raw)
+                if len(legs) == 2 and [other_code, -amount] in legs:
+                    found = [candidate]
+        if len(found) == 1 and override.get("bills"):
+            raise ValueError(
+                "An existing voucher matches this row. Review before allocating bills."
+            )
         if len(found) == 1:
             seq = found[0][0]
             choices.remove(found[0])
             matches += 1
+            details.append(f"Row {row['row']} → match {found[0][2]}")
         elif choices or override.get("match"):
             raise ValueError(
                 f"Row {row['row']} · Check existing vouchers for this amount: "
@@ -571,6 +595,17 @@ def bank_import(tx, db, file):
                 typ,
                 [(bank, amount), (counter, -amount)],
             )
+            if override:
+                details.append(f"Row {row['row']} → {counter} · ₹{row['amount']}")
+            if override.get("remember"):
+                auto.remember(db, code, row, counter)
+            for bill, reference, value in override.get("bills", []):
+                if db.execute(
+                    "SELECT ref FROM journal WHERE seq=?", (bill,)
+                ).fetchone() != (reference,):
+                    raise ValueError("Bill changed. Refresh suggestions.")
+                controls.allocate(tx, counter, bill, seq, b.rupees(value), dt)
+                details.append(f"Allocate ₹{b.rupees(value)} to {reference}")
             posted += 1
         else:
             raise ValueError(
@@ -586,7 +621,10 @@ def bank_import(tx, db, file):
         else " · account unknown"
     )
     total = sum(statement.money(r["amount"]) for r in file["rows"])
-    return f"{bank}{ending} · {posted} new, {matches} matched, {skipped} already cleared · statement net ₹{total:.2f}"
+    return (
+        f"{bank}{ending} · {posted} new, {matches} matched, {skipped} already cleared · statement net ₹{total:.2f}"
+        + ("\n" + "\n".join(details) if details else "")
+    )
 
 
 def apply_file(tx, db, file, company, start):
@@ -730,6 +768,7 @@ def process(path, requests, *, approval=None, automatic=False):
     results = []
     with b.transaction(path, True, owner=automatic) as db:
         tx = b.ImportTransaction(path, db)
+        before_batch = auto.snapshot(db)
         company, start, closed = db.execute("SELECT * FROM company").fetchone()
         actor, role = db.execute("SELECT actor(),role()").fetchone()
         revision = db.execute("SELECT max(id) FROM events").fetchone()[0]
@@ -796,7 +835,7 @@ def process(path, requests, *, approval=None, automatic=False):
                     controls.audit(
                         db,
                         "Scheduled import" if automatic else "Import centre",
-                        f"{kind} · {name} · {summary} · {f['digest']}",
+                        f"{kind} · {name} · {summary.splitlines()[0]} · {f['digest']}",
                     )
                 results.append((name, kind, summary))
             except Exception as exc:
@@ -813,6 +852,7 @@ def process(path, requests, *, approval=None, automatic=False):
                 results,
             ]
         )
+        auto.capture(db, before_batch, [(name, kind) for name, kind, _ in results])
         if approval is None:
             db.rollback()
         elif token != approval:

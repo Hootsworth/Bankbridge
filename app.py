@@ -1543,6 +1543,10 @@ def main():
             import import_ui
             from types import SimpleNamespace
 
+            import automation_ui
+            automation_ui.recurring(gui.local).destroy()
+            automation_ui.bulk(gui.local).destroy()
+            automation_ui.rollback(gui.local).destroy()
             centre = import_ui.Centre(gui.local)
             testfile = Path(home) / "sample expenses.csv"
             testfile.write_text("Date,Reference,Expense,PaidFrom,Amount\n2026-04-01,Ex1,Rent,Bank,100")

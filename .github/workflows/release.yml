@@ -48,17 +48,17 @@ jobs:
           cat > notes.md <<'NOTES'
           Portable Lakeside for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Lakeside.exe on Windows, Lakeside.app on macOS, or ./Lakeside on Linux. Python is included.
 
-          **New in 6.8.0**
+          **New in 6.9.0**
 
-          - Books → Manage → Import centre brings related files into one preview and approval. Reuse column layouts, review bank matches and track pending, failed and processed files.
-          - Watch local folders on a schedule. Review is the default. Owners may opt into posting validated files from dedicated trusted folders for supported layouts. Watches run while the company is open in Books.
-          - Tally Connect reviews missing ledgers, suggests groups and similar names, sends approved masters and checks the refreshed ledger list before posting. Check GST, bill and stock settings in a test company first.
-          - Fixed the local register screen treating every file as Sales. Packaged upgrade checks include 6.7.1.
+          - Review bank matches, remembered ledger assignments, transfer clearances and single or multiple invoice allocations in Import centre.
+          - Prepare recurring payment, receipt and journal drafts and review or edit them together before posting.
+          - Correct eligible posted vouchers with linked reversals and assign allocation classes.
+          - Reverse supported journal entries, clearances and allocations from new imports. Master data and non-journal changes remain. Linked registers may block reversal.
 
           Close Lakeside and copy your company file before upgrading. Working files and import history are unencrypted. Test on copies. Tally integration was tested with simulated responses. No live bank feeds or tax filing.
 
           Packages are unsigned and macOS builds are not notarized. Check SHA256SUMS.txt. Test Tally posting on a copy first.
 
-          [Books guide](https://github.com/Hootsworth/Bankbridge/blob/v6.8.0/BOOKS.md#import-centre) · [Previous releases](https://github.com/Hootsworth/Bankbridge/releases)
+          [Books guide](https://github.com/Hootsworth/Bankbridge/blob/v6.9.0/BOOKS.md#books-automation) · [Previous releases](https://github.com/Hootsworth/Bankbridge/releases)
           NOTES
           gh release create "$TAG" release/* --target "$COMMIT" --title "Lakeside $TAG" --notes-file notes.md

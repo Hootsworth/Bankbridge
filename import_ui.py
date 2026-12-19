@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import import_centre as centre
 import import_watch as watch
+import book_automation as auto
 from widgets import (
     box,
     button,
@@ -89,8 +90,16 @@ def monitor(view):
 
             def work():
                 try:
+                    try:
+                        drafts = auto.prepare(company)
+                    except Exception:
+                        drafts = None
                     count = watch.scan(company)
                     note = f"Imports · {count} updates" if count else ""
+                    if drafts is None:
+                        note = "Review schedules"
+                    elif drafts:
+                        note = f"Imports · {drafts} drafts due"
                 except Exception:
                     note = "Check import folders"
                 results.put((company, note))
@@ -451,6 +460,10 @@ class Centre:
         bar.pack(side="bottom", fill="x", pady=8)
         counter = self.entry(bar, "Counter ledger", sorted(self.view.accounts), 21)
         match = self.entry(bar, "Or match reference", [], 16)
+        tools = frame(p)
+        tools.pack(fill="x", pady=5)
+        learn = tk.BooleanVar(value=False)
+        check(tools, "Remember manual assignments", learn).pack(side="right")
         tree = table(
             p,
             [
@@ -460,6 +473,7 @@ class Centre:
                 ("Amount", 115),
                 ("Ledger", 155),
                 ("Match", 110),
+                ("Suggestion / bills", 300),
             ],
         )
         lines = opt.setdefault("lines", {})
@@ -477,6 +491,12 @@ class Centre:
                     r["amount"],
                     override.get("counter") or r["supplied"] or opt.get("counter", ""),
                     override.get("match", ""),
+                    override.get("reason", "")
+                    + " "
+                    + ", ".join(
+                        f"{ref} ₹{centre.b.rupees(n)}"
+                        for _, ref, n in override.get("bills", [])
+                    ),
                 ),
             )
 
@@ -493,10 +513,48 @@ class Centre:
                 )
             for i in tree.selection():
                 lines[i] = dict(
-                    counter=counter.get().strip(), match=match.get().strip()
+                    counter=counter.get().strip(),
+                    match=match.get().strip(),
+                    remember=learn.get(),
                 )
                 render(i)
 
+        def suggest():
+            from local_ui import checked
+
+            def action():
+                proposed = auto.suggest(self.path, opt.get("bank", ""), rows)
+                for i, item in proposed.items():
+                    if i not in lines or lines[i].get("reason"):
+                        lines[i] = item
+                        render(i)
+                show(False)
+
+            checked(w, action)
+
+        def show(only):
+            for idx, r in enumerate(rows):
+                i = str(idx)
+                item = lines.get(i, {})
+                if only and (
+                    item.get("counter")
+                    or item.get("match")
+                    or item.get("reason") == "Already cleared"
+                ):
+                    tree.detach(i)
+                else:
+                    tree.move(i, "", "end")
+
+        button(tools, "Suggest matches & bills", suggest, True).pack(side="left")
+        button(tools, "Exceptions", lambda: show(True)).pack(side="left")
+        button(tools, "Show all", lambda: show(False)).pack(side="left")
+        button(
+            tools,
+            "Clear suggestions",
+            lambda: [
+                (lines.pop(i), render(i)) for i in list(lines) if lines[i].get("reason")
+            ],
+        ).pack(side="left")
         button(bar, "Apply to selection", apply, True).pack(side="left")
         button(bar, "Done", w.destroy).pack(side="right")
 

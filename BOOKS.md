@@ -1,8 +1,22 @@
-# Lakeside Books 6.8.0
+# Lakeside Books 6.9.0
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
 
 6.6.0 introduces schema v8 with additive CA workspace, multi-user server, branch sync, Developer API, extensions/custom forms/reports, and UX tables with reversible `v8 → v7 → v6 → v5 → v4 → v3 → v2` rollback (`Company → Schema & migrations`).
+
+## Books automation
+
+**Reconcile a statement** — In Manage → Import centre, choose Bank and a destination, add a statement and double-click it. Choose Suggest matches & bills. Review the Match and Suggestion / bills columns, including any proposed splits. Exceptions filters the display only. Show all restores it. Clear suggestions keeps manual edits. The batch preview lists the proposed matches and allocations before approval.
+
+Exact references take priority. A single uncleared entry of the same amount within the preceding three days can also be proposed. Confirm dates and counterparties yourself. The second side of a same-day two-ledger transfer can clear the first side when both banks and amounts agree. A customer or supplier payment can settle a single exact bill or all eligible bills when the totals match. Use Match payments for partial or custom splits. Separate identical transactions need manual review.
+
+Select Remember manual assignments before applying a counter ledger to remember similar narration for the bank and direction. Suggestions use existing names and common descriptions such as rent, interest, charges, subscriptions, salary and EMI. Check classifications and split loan principal and interest manually where needed. Suggestions never create a ledger.
+
+**Recurring vouchers** — Owners can create weekly, monthly, quarterly or yearly fixed Payment, Receipt and Journal schedules under Manage. Use separate schedules for recurring expenses, depreciation and provisions. Due drafts are prepared while the Owner has Books open or with Prepare due. Short months use the last available day. Closed dates are skipped. Stop schedule leaves existing drafts intact. Review amounts before posting.
+
+**Bulk edit and post** — Owners can select drafts, change dates, substitute a ledger, replace narration text and post reviewed drafts together. Posted corrections lists eligible standard transactions in the current report period. Corrections reverse the original on its date and post a replacement, preserving the audit trail. An existing allocation class can assign project and cost-centre splits. Locked periods, matched payments, managed vouchers and linked records may require separate resolution.
+
+**Reverse import batch** — Owners can reverse supported Import centre journal activity recorded since 6.9.0. Inspect the references and supply a date and reason. This undoes allocations and clearances made by the batch and records compensating vouchers together. Resolve later dependencies first. Linked workflows such as settlements and stock can block reversal. Master data, payroll records, GST snapshots, remembered rules and file receipts are retained. Use new references and corrected files for replacements. Keep a backup before importing.
 
 ## Import centre
 

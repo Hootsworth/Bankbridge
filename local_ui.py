@@ -315,6 +315,13 @@ class BooksView(Operations, Documents, Trade, BookTools, tk.Frame):
             ("Payment history", lambda: self.history(True)),
             ("Export current report…", self.export),
         ]
+        if self.role == "Owner":
+            import automation_ui
+            manage.extend([
+                ("Recurring vouchers…",lambda: automation_ui.recurring(self)),
+                ("Bulk edit and post…",lambda: automation_ui.bulk(self)),
+                ("Reverse import batch…",lambda: automation_ui.rollback(self)),
+            ])
         if self.role != "Viewer":
             button(head, "New voucher", self.voucher, True).pack(side="right")
             manage[:0] = [
