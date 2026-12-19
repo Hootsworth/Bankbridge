@@ -4,7 +4,8 @@ const views=[
  [['Reconciliation','INR'],['Book balance','₹55,000'],['Uncleared rent cheque','−₹3,000'],['Statement balance','₹58,000'],['Unexplained difference','₹0']],
  [['Ledger','Debit','Credit'],['Bank','₹55,000','—'],['Receivables','₹4,000','—'],['Rent','₹3,000','—'],['Capital','—','₹50,000'],['Sales','—','₹12,000'],['Total','₹62,000','₹62,000']],
  [['Ledger','INR'],['Sales','₹12,000'],['Rent expense','₹3,000'],['Net profit','₹9,000']],
- [['Assets','INR'],['Bank','₹55,000'],['Receivables','₹4,000'],['Total assets','₹59,000'],['Liabilities','₹0'],['Capital + earnings','₹59,000']]
+ [['Assets','INR'],['Bank','₹55,000'],['Receivables','₹4,000'],['Total assets','₹59,000'],['Liabilities','₹0'],['Capital + earnings','₹59,000']],
+ [['May projection','INR'],['April closing cash','₹55,000'],['Assumed rent','−₹3,000'],['Expected collection','₹0'],['Projected cash','₹52,000']]
 ]
 const buttons=document.querySelectorAll('.tabs button')
 function show(index){
@@ -16,6 +17,19 @@ function show(index){
  })
  const region=document.querySelector('#example')
  region.replaceChildren(table)
+ if(index===6){
+  const toggle=document.createElement('button')
+  toggle.type='button'
+  let include=false
+  toggle.textContent='Include ₹4,000 collection'
+  toggle.onclick=()=>{
+   include=!include
+   table.rows[3].cells[1].textContent=include?'₹4,000':'₹0'
+   table.rows[4].cells[1].textContent=include?'₹56,000':'₹52,000'
+   toggle.textContent=include?'Remove collection':'Include ₹4,000 collection'
+  }
+  region.append(toggle)
+ }
  if(index===2){
   const toggle=document.createElement('button')
   toggle.type='button'
