@@ -110,6 +110,9 @@ class BooksView(Operations, Documents, Trade, BookTools, tk.Frame):
         button(controls, "Migrate…", lambda: checked(self.root, self.migrate)).pack(
             side="left"
         )
+        button(controls, "Sample company…", lambda: checked(self.root, self.create_sample)).pack(
+            side="left", padx=(10, 0)
+        )
         label(
             panel, "Already using TallyPrime? Use Tally Connect for imports.", 13, MUTED
         ).pack(anchor="w")
@@ -157,6 +160,22 @@ class BooksView(Operations, Documents, Trade, BookTools, tk.Frame):
         button(p, "Choose file and create", lambda: checked(d, save), True).pack(
             side="bottom", anchor="e"
         )
+
+    def create_sample(self):
+        import ux_tools as ux
+
+        path = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Create interactive sample company",
+            defaultextension=".lakeside",
+            initialfile="sample-studio.lakeside",
+        )
+        if not path:
+            return
+        if Path(path).exists():
+            raise ValueError("Choose a new filename to avoid overwriting an existing company.")
+        ux.create_sample_company(path)
+        self.show(path)
 
     def open_book(self):
         path = filedialog.askopenfilename(
@@ -254,6 +273,11 @@ class BooksView(Operations, Documents, Trade, BookTools, tk.Frame):
             start,
         )
         self.company = company
+        try:
+            self.root.bind("<Control-k>", lambda _e: self.command_palette() if getattr(self, "path", None) else None)
+            self.root.bind("<Command-k>", lambda _e: self.command_palette() if getattr(self, "path", None) else None)
+        except Exception:
+            pass
         head = frame(self, BG)
         head.pack(fill="x")
         company_menu = [

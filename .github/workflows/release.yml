@@ -48,7 +48,17 @@ jobs:
           cat > notes.md <<'NOTES'
           Portable Lakeside for Windows x64, macOS Apple silicon and Intel, and Linux x64 and ARM64. Download one archive below and extract it. Run Lakeside.exe on Windows, Lakeside.app on macOS, or ./Lakeside on Linux. Python is included.
 
-          **Upgrade** — Close the old app and copy your original company file before upgrading. Use 6.0.0 for upgraded books. Older versions lack the new controls. Working files are unencrypted. Keep your backup and Owner passwords safe.
+          **Upgrade** — Close the old app and copy your original company file before upgrading. Use 6.6.0 for upgraded books. Older versions lack the new controls. Working files are unencrypted. Keep your backup and Owner passwords safe.
+
+          **6.6.0 · Phases 5 & 6: CA workspace, multi-user server, branch sync, Developer API, plugins & UX**
+
+          - Schema v8 additive migration with reversible Owner-only `v8 → v7 → v6 → v5 → v4 → v3 → v2` rollback.
+          - CA workspace (`Operations → CA workspace…`): multi-client SQLite store with strict reviewer isolation, deadlines, per-company closing checklists & review notes, delegated maker-checker approvals, and client-boundary batch checks.
+          - Multi-user server (`Operations → Multi-user server…`): stdlib HTTP server with SQLite WAL + per-company `RLock`, bearer sessions with Owner revocation, `Idempotency-Key` deduplication, `expected_seq` `409` concurrency protection, role checks, encrypted backup endpoint, and monitoring stats.
+          - Branch synchronisation (`Operations → Branch sync…`): device registration & revocation, durable outbox, HMAC-SHA256 signed packages, inbox double-replay idempotency, conflict review & resolution, and read-only consolidated Trial Balance across branches.
+          - Developer API (`API.md`, `Operations → Extensions, API & custom…`): read-only `ReportingDriver` (`?mode=ro`), scoped API keys (`/api/v1/`), disabled-by-default HMAC-SHA256 webhooks, and CSV/XML interchange exporters.
+          - Permissioned extension framework: rejects raw `.tdl`/`.tcp`/binary files, typed custom fields, custom voucher forms, declarative report designer with AST-safe formulas, pinned reports, and TDL migration helper.
+          - UX & accessibility: `Ctrl+K`/`Cmd+K` global command palette & search across ledgers/aliases/vouchers/reports/stock, customizable dashboard & diagnostics, dark mode, recent companies, interactive sample company, and approval-gated outbound messaging.
 
           **6.0.0 · Phases 3 & 4: Job work, payroll, compliance, and Indian taxation & statutory reporting**
 
@@ -107,11 +117,11 @@ jobs:
           - 3.0–3.2 · Party terms and limits, invoices and returns, ageing and local reminders.
           - 3.3–3.5 · Import statements into Books, reconcile transfers, handle cheques and review gateway and marketplace payouts with a CSV template.
           - 3.6 · Simulated payments and feed with consent and separate approval. No live bank connection, fund transfers or statutory invoice generation.
-          - Use the version menu in 3.6, 3.9, 4.6, 4.9, 5.6, 5.6.1 or 5.6.2 to update or install 6.0.0 manually. Desktop builds check GitHub for updates, verify downloads and ask before restarting. Disable automatic downloads in the version menu. Source installations update manually.
+          - Use the version menu in 3.6, 3.9, 4.6, 4.9, 5.6, 5.6.1, 5.6.2 or 6.0.0 to update or install 6.6.0 manually. Desktop builds check GitHub for updates, verify downloads and ask before restarting. Disable automatic downloads in the version menu. Source installations update manually.
           - 2.7 · Review aged balances under Outstanding. Match payments, split receipts across bills and undo individual matches.
           - 2.8 · Add Owners, Bookkeepers and Viewers. Review audit events and lock or reopen periods. Roles apply inside Books only.
           - 2.9 · Create verified encrypted backups and restore to a new file. Close completed April–March years with a mandatory pre-close backup and permanent year lock.
-          - [Books guide and limitations](https://github.com/Hootsworth/Bankbridge/blob/v6.0.0/BOOKS.md). Books remains separate from Tally Connect.
+          - [Books guide and limitations](https://github.com/Hootsworth/Bankbridge/blob/v6.6.0/BOOKS.md). Books remains separate from Tally Connect.
           - CSV imports include format guides, blank templates and downloadable issue reports.
           - Tally Connect includes sales and purchase registers, credit and debit notes, item lines and approval for new parties.
           - Compare exported B2B invoice data with GSTR-1 and GSTR-2B files locally. No filing or automatic tax adjustments.

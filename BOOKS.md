@@ -1,8 +1,20 @@
-# Lakeside Books 6.0.0
+# Lakeside Books 6.6.0
 
 Choose **Books → Create company**. Use one file per company, with the earliest posting date as the start. Financial-year shortcuts use April to March. The file is local and unencrypted. Choose **Company → Back up** for an encrypted snapshot. Use a fresh sample company before trying your own records.
 
-6.0.0 introduces schema v6 with additive Job work, Employee/Payroll, and Indian Tax/Statutory tables and reversible `v6 → v5 → v4 → v3 → v2` rollback (`Company → Schema & migrations`).
+6.6.0 introduces schema v8 with additive CA workspace, multi-user server, branch sync, Developer API, extensions/custom forms/reports, and UX tables with reversible `v8 → v7 → v6 → v5 → v4 → v3 → v2` rollback (`Company → Schema & migrations`).
+
+## Phase 6 · Developer API, plugins, customisation & UX (6.6.0)
+
+- **Developer API v1 & read-only reporting driver** ([API.md](API.md), `Operations → Extensions, API & custom…`): query any schema v2–v8 company read-only via `ReportingDriver` (`?mode=ro`), issue scoped `/api/v1/` API keys, configure disabled-by-default HMAC-SHA256 webhooks with injectable transport, and export CSV/XML interchange payloads.
+- **Permissioned extensions & TDL migration helper**: register declarative extensions (raw `.tdl`/`.tcp`/binary files are rejected), add typed custom fields (`text`, `number`, `date`, `money`, `choice`, `bool`) and validated custom voucher forms, build declarative saved reports with an AST-safe formula evaluator, pin favourite reports, and inspect `.tdl` snippets with the migration helper.
+- **Command palette, dashboard, dark mode & sample company**: press `Ctrl+K` / `Cmd+K` for global search across commands, ledgers, aliases, vouchers, saved reports, custom forms, and stock items; inspect `Operations → Dashboard & diagnostics…`; toggle dark mode; track recent companies; launch an interactive sample company from the start screen; and gate outbound messages behind independent approval.
+
+## Phase 5 · CA workspace, multi-user server & branch sync (6.1–6.3)
+
+- **CA workspace** (`Operations → CA workspace…`): manage multiple client companies in a separate SQLite workspace store with strict reviewer isolation, deadlines, per-company closing checklists and review notes, delegated maker-checker approvals (`maker != approver`), and client-boundary batch checks.
+- **Multi-user server** (`Operations → Multi-user server…`): stdlib-only HTTP server with SQLite WAL mode and per-company `RLock`, bearer-token sessions with Owner revocation, `Idempotency-Key` deduplication, `expected_seq` `409` optimistic concurrency protection, role checks, encrypted backup endpoint, and live monitoring stats.
+- **Branch synchronisation** (`Operations → Branch sync…`): register and revoke branch devices, queue mutations in a durable outbox, exchange HMAC-SHA256 signed packages with inbox double-replay idempotency, resolve sync conflicts explicitly, and view a read-only consolidated Trial Balance across branches.
 
 ## Phase 4 · Indian taxation & statutory reporting (6.0.0)
 

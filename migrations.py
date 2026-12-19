@@ -7,8 +7,8 @@ from pathlib import Path
 import sqlite3
 from contextlib import closing
 
-SCHEMA_VERSION = 6
-SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6)
+SCHEMA_VERSION = 8
+SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8)
 
 BUILTIN_TYPES = (
     "Payment",
@@ -633,6 +633,255 @@ V6_CHECKSUM = hashlib.sha256(
     "\n".join(V6_TABLE_STATEMENTS + V6_INDEX_STATEMENTS).encode("utf-8")
 ).hexdigest()
 
+V7_TABLE_STATEMENTS = (
+    """CREATE TABLE IF NOT EXISTS server_sessions(
+        token_hash TEXT PRIMARY KEY,
+        user_name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        client_info TEXT NOT NULL DEFAULT '',
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        last_seen_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        expires_utc TEXT NOT NULL,
+        revoked INTEGER NOT NULL DEFAULT 0
+    )""",
+    """CREATE TABLE IF NOT EXISTS server_idempotency(
+        idempotency_key TEXT PRIMARY KEY,
+        user_name TEXT NOT NULL,
+        action TEXT NOT NULL,
+        status_code INTEGER NOT NULL,
+        response_json TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS branch_devices(
+        device_id TEXT PRIMARY KEY,
+        branch_code TEXT NOT NULL,
+        branch_name TEXT NOT NULL,
+        secret_hash TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Active',
+        last_sync_utc TEXT NOT NULL DEFAULT '',
+        revoked_utc TEXT NOT NULL DEFAULT '',
+        revoked_reason TEXT NOT NULL DEFAULT '',
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS sync_outbox(
+        event_id TEXT PRIMARY KEY,
+        branch_code TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        payload_hash TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Pending',
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        synced_utc TEXT NOT NULL DEFAULT ''
+    )""",
+    """CREATE TABLE IF NOT EXISTS sync_inbox(
+        event_id TEXT PRIMARY KEY,
+        branch_code TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        payload_hash TEXT NOT NULL,
+        status TEXT NOT NULL,
+        target_seq INTEGER,
+        applied_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS sync_conflicts(
+        id INTEGER PRIMARY KEY,
+        event_id TEXT UNIQUE NOT NULL,
+        branch_code TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_key TEXT NOT NULL,
+        local_json TEXT NOT NULL,
+        remote_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Open',
+        resolution TEXT NOT NULL DEFAULT '',
+        resolved_by TEXT NOT NULL DEFAULT '',
+        resolved_utc TEXT NOT NULL DEFAULT '',
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS closing_checklists(
+        id INTEGER PRIMARY KEY,
+        period TEXT NOT NULL,
+        item_key TEXT NOT NULL,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Open',
+        assigned_to TEXT NOT NULL DEFAULT '',
+        completed_by TEXT NOT NULL DEFAULT '',
+        completed_utc TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        UNIQUE(period, item_key)
+    )""",
+    """CREATE TABLE IF NOT EXISTS review_notes(
+        id INTEGER PRIMARY KEY,
+        period TEXT NOT NULL,
+        target_ref TEXT NOT NULL DEFAULT '',
+        author TEXT NOT NULL,
+        body TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Open',
+        resolved_by TEXT NOT NULL DEFAULT '',
+        resolved_utc TEXT NOT NULL DEFAULT '',
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+)
+
+V7_INDEX_STATEMENTS = (
+    "CREATE INDEX IF NOT EXISTS idx_sync_outbox_status ON sync_outbox(status, created_utc)",
+    "CREATE INDEX IF NOT EXISTS idx_sync_conflicts_status ON sync_conflicts(status, created_utc)",
+    "CREATE INDEX IF NOT EXISTS idx_review_notes_period ON review_notes(period, status)",
+)
+
+V7_TABLES_DROP_ORDER = (
+    "review_notes",
+    "closing_checklists",
+    "sync_conflicts",
+    "sync_inbox",
+    "sync_outbox",
+    "branch_devices",
+    "server_idempotency",
+    "server_sessions",
+)
+
+V7_INDEXES_DROP = (
+    "idx_review_notes_period",
+    "idx_sync_conflicts_status",
+    "idx_sync_outbox_status",
+)
+
+V7_CHECKSUM = hashlib.sha256(
+    "\n".join(V7_TABLE_STATEMENTS + V7_INDEX_STATEMENTS).encode("utf-8")
+).hexdigest()
+
+V8_TABLE_STATEMENTS = (
+    """CREATE TABLE IF NOT EXISTS api_keys(
+        key_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        key_hash TEXT UNIQUE NOT NULL,
+        scopes_json TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        revoked_utc TEXT NOT NULL DEFAULT ''
+    )""",
+    """CREATE TABLE IF NOT EXISTS webhook_subscriptions(
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL,
+        events_json TEXT NOT NULL,
+        secret TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS webhook_deliveries(
+        id INTEGER PRIMARY KEY,
+        subscription_id INTEGER NOT NULL REFERENCES webhook_subscriptions(id),
+        event_type TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        signature TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Queued',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT NOT NULL DEFAULT '',
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        delivered_utc TEXT NOT NULL DEFAULT ''
+    )""",
+    """CREATE TABLE IF NOT EXISTS extensions(
+        ext_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        version TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        permissions_json TEXT NOT NULL,
+        manifest_json TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        installed_by TEXT NOT NULL,
+        installed_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS custom_fields(
+        id INTEGER PRIMARY KEY,
+        entity_type TEXT NOT NULL,
+        field_key TEXT NOT NULL,
+        label TEXT NOT NULL,
+        field_type TEXT NOT NULL,
+        required INTEGER NOT NULL DEFAULT 0,
+        choices_json TEXT NOT NULL DEFAULT '[]',
+        default_value TEXT NOT NULL DEFAULT '',
+        active INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(entity_type, field_key)
+    )""",
+    """CREATE TABLE IF NOT EXISTS custom_field_values(
+        field_id INTEGER NOT NULL REFERENCES custom_fields(id),
+        entity_ref TEXT NOT NULL,
+        value TEXT NOT NULL,
+        updated_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL,
+        PRIMARY KEY(field_id, entity_ref)
+    )""",
+    """CREATE TABLE IF NOT EXISTS custom_voucher_forms(
+        form_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        base_voucher_type TEXT NOT NULL,
+        layout_json TEXT NOT NULL,
+        validation_json TEXT NOT NULL DEFAULT '{}',
+        active INTEGER NOT NULL DEFAULT 1,
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS saved_reports(
+        report_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        source TEXT NOT NULL,
+        config_json TEXT NOT NULL,
+        pinned INTEGER NOT NULL DEFAULT 0,
+        created_by TEXT NOT NULL,
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS outbound_messages(
+        id INTEGER PRIMARY KEY,
+        channel TEXT NOT NULL,
+        recipient TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        body TEXT NOT NULL,
+        attachment_ref TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'Pending',
+        prepared_by TEXT NOT NULL,
+        approved_by TEXT NOT NULL DEFAULT '',
+        approved_utc TEXT NOT NULL DEFAULT '',
+        sent_utc TEXT NOT NULL DEFAULT '',
+        created_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS ui_preferences(
+        pref_key TEXT PRIMARY KEY,
+        pref_value TEXT NOT NULL,
+        updated_utc TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL
+    )""",
+)
+
+V8_INDEX_STATEMENTS = (
+    "CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_status ON webhook_deliveries(status, created_utc)",
+    "CREATE INDEX IF NOT EXISTS idx_custom_field_values_ref ON custom_field_values(entity_ref)",
+    "CREATE INDEX IF NOT EXISTS idx_outbound_messages_status ON outbound_messages(status, created_utc)",
+)
+
+V8_TABLES_DROP_ORDER = (
+    "ui_preferences",
+    "outbound_messages",
+    "saved_reports",
+    "custom_voucher_forms",
+    "custom_field_values",
+    "custom_fields",
+    "extensions",
+    "webhook_deliveries",
+    "webhook_subscriptions",
+    "api_keys",
+)
+
+V8_INDEXES_DROP = (
+    "idx_outbound_messages_status",
+    "idx_custom_field_values_ref",
+    "idx_webhook_deliveries_status",
+)
+
+V8_CHECKSUM = hashlib.sha256(
+    "\n".join(V8_TABLE_STATEMENTS + V8_INDEX_STATEMENTS).encode("utf-8")
+).hexdigest()
+
 
 V3_CHECKSUM = hashlib.sha256(
     "\n".join(V3_TABLE_STATEMENTS + V3_INDEX_STATEMENTS + V3_TRIGGER_STATEMENTS).encode(
@@ -912,6 +1161,78 @@ def _upgrade_v5_to_v6(db, *, fail_hook=None):
     )
 
 
+def _upgrade_v6_to_v7(db, *, fail_hook=None):
+    for stmt in V7_TABLE_STATEMENTS:
+        db.execute(stmt)
+    for stmt in V7_INDEX_STATEMENTS:
+        db.execute(stmt)
+    db.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, name, checksum) VALUES(?,?,?)",
+        (7, "phase5-collab-sync-v7", V7_CHECKSUM),
+    )
+    if fail_hook is not None:
+        fail_hook()
+    db.execute("PRAGMA user_version=7")
+    prev_row = db.execute(
+        "SELECT event_hash FROM audit_chain ORDER BY event_id DESC LIMIT 1"
+    ).fetchone()
+    prev_hash = prev_row[0] if prev_row else "0" * 64
+    actor = "Local owner"
+    try:
+        actor = db.execute("SELECT actor()").fetchone()[0]
+    except sqlite3.OperationalError:
+        pass
+    cur = db.execute(
+        "INSERT INTO events(actor, action, detail) VALUES(?,?,?)",
+        (actor, "Schema upgrade", "v6 → v7"),
+    )
+    ev_id = cur.lastrowid
+    ev_stamp, ev_actor, ev_action, ev_detail = db.execute(
+        "SELECT stamp, actor, action, detail FROM events WHERE id=?", (ev_id,)
+    ).fetchone()
+    new_hash = event_digest(ev_id, prev_hash, ev_stamp, ev_actor, ev_action, ev_detail)
+    db.execute(
+        "INSERT INTO audit_chain(event_id, prev_hash, event_hash) VALUES(?,?,?)",
+        (ev_id, prev_hash, new_hash),
+    )
+
+
+def _upgrade_v7_to_v8(db, *, fail_hook=None):
+    for stmt in V8_TABLE_STATEMENTS:
+        db.execute(stmt)
+    for stmt in V8_INDEX_STATEMENTS:
+        db.execute(stmt)
+    db.execute(
+        "INSERT OR IGNORE INTO schema_migrations(version, name, checksum) VALUES(?,?,?)",
+        (8, "phase6-api-plugins-ux-v8", V8_CHECKSUM),
+    )
+    if fail_hook is not None:
+        fail_hook()
+    db.execute("PRAGMA user_version=8")
+    prev_row = db.execute(
+        "SELECT event_hash FROM audit_chain ORDER BY event_id DESC LIMIT 1"
+    ).fetchone()
+    prev_hash = prev_row[0] if prev_row else "0" * 64
+    actor = "Local owner"
+    try:
+        actor = db.execute("SELECT actor()").fetchone()[0]
+    except sqlite3.OperationalError:
+        pass
+    cur = db.execute(
+        "INSERT INTO events(actor, action, detail) VALUES(?,?,?)",
+        (actor, "Schema upgrade", "v7 → v8"),
+    )
+    ev_id = cur.lastrowid
+    ev_stamp, ev_actor, ev_action, ev_detail = db.execute(
+        "SELECT stamp, actor, action, detail FROM events WHERE id=?", (ev_id,)
+    ).fetchone()
+    new_hash = event_digest(ev_id, prev_hash, ev_stamp, ev_actor, ev_action, ev_detail)
+    db.execute(
+        "INSERT INTO audit_chain(event_id, prev_hash, event_hash) VALUES(?,?,?)",
+        (ev_id, prev_hash, new_hash),
+    )
+
+
 def upgrade(db, *, target=SCHEMA_VERSION, fail_hook=None):
     """Upgrade database schema inside the caller's existing transaction."""
     if target not in SUPPORTED_VERSIONS:
@@ -934,6 +1255,12 @@ def upgrade(db, *, target=SCHEMA_VERSION, fail_hook=None):
     if ver == 5 and target >= 6:
         _upgrade_v5_to_v6(db, fail_hook=fail_hook if target == 6 else None)
         ver = 6
+    if ver == 6 and target >= 7:
+        _upgrade_v6_to_v7(db, fail_hook=fail_hook if target == 7 else None)
+        ver = 7
+    if ver == 7 and target >= 8:
+        _upgrade_v7_to_v8(db, fail_hook=fail_hook if target == 8 else None)
+        ver = 8
     return ver
 
 
@@ -962,12 +1289,12 @@ def history(path):
 
 
 def rollback(path, target_version=2, reason="Migration rollback", *, force=False):
-    """Reversibly roll back a company file (v6 -> v5 -> v4 -> v3 -> v2) (Owner only)."""
+    """Reversibly roll back a company file (v8 -> v7 -> v6 -> v5 -> v4 -> v3 -> v2) (Owner only)."""
     import books as b
     import controls as ctl
 
-    if target_version not in (2, 3, 4, 5):
-        raise ValueError("Only rollback to schema version 2, 3, 4 or 5 is supported.")
+    if target_version not in (2, 3, 4, 5, 6, 7):
+        raise ValueError("Only rollback to schema version 2, 3, 4, 5, 6 or 7 is supported.")
     reason = b.label(reason)
     with b.transaction(path, True, owner=True) as db:
         ver = db.execute("PRAGMA user_version").fetchone()[0]
@@ -975,6 +1302,63 @@ def rollback(path, target_version=2, reason="Migration rollback", *, force=False
             raise ValueError(
                 f"Company file is already at schema version {ver}."
             )
+        if ver >= 8 and target_version <= 7:
+            if not force:
+                blockers = []
+                for tbl, lbl in (
+                    ("api_keys", "API key(s)"),
+                    ("webhook_subscriptions", "webhook subscription(s)"),
+                    ("extensions", "extension(s)"),
+                    ("custom_fields", "custom field(s)"),
+                    ("custom_voucher_forms", "custom voucher form(s)"),
+                    ("saved_reports", "saved report(s)"),
+                    ("outbound_messages", "outbound message(s)"),
+                ):
+                    cnt = db.execute(f"SELECT count(*) FROM {tbl}").fetchone()[0]
+                    if cnt:
+                        blockers.append(f"{cnt} {lbl}")
+                if blockers:
+                    raise ValueError(
+                        "Cannot roll back from v8 safely while v8-only data exists: "
+                        + "; ".join(blockers)
+                        + ". Remove them first or pass force=True."
+                    )
+            for idx in V8_INDEXES_DROP:
+                db.execute(f"DROP INDEX IF EXISTS {idx}")
+            for tbl in V8_TABLES_DROP_ORDER:
+                db.execute(f"DROP TABLE IF EXISTS {tbl}")
+            db.execute("DELETE FROM schema_migrations WHERE version=8")
+            db.execute("PRAGMA user_version=7")
+            ctl.audit(db, "Schema rollback", f"v8 → v7 · {reason}")
+            ver = 7
+        if ver >= 7 and target_version <= 6:
+            if not force:
+                blockers = []
+                for tbl, lbl in (
+                    ("branch_devices", "branch device(s)"),
+                    ("sync_outbox", "sync outbox event(s)"),
+                    ("sync_inbox", "sync inbox event(s)"),
+                    ("sync_conflicts", "sync conflict(s)"),
+                    ("closing_checklists", "closing checklist item(s)"),
+                    ("review_notes", "review note(s)"),
+                ):
+                    cnt = db.execute(f"SELECT count(*) FROM {tbl}").fetchone()[0]
+                    if cnt:
+                        blockers.append(f"{cnt} {lbl}")
+                if blockers:
+                    raise ValueError(
+                        "Cannot roll back from v7 safely while v7-only data exists: "
+                        + "; ".join(blockers)
+                        + ". Remove them first or pass force=True."
+                    )
+            for idx in V7_INDEXES_DROP:
+                db.execute(f"DROP INDEX IF EXISTS {idx}")
+            for tbl in V7_TABLES_DROP_ORDER:
+                db.execute(f"DROP TABLE IF EXISTS {tbl}")
+            db.execute("DELETE FROM schema_migrations WHERE version=7")
+            db.execute("PRAGMA user_version=6")
+            ctl.audit(db, "Schema rollback", f"v7 → v6 · {reason}")
+            ver = 6
         if ver >= 6 and target_version <= 5:
             if not force:
                 blockers = []

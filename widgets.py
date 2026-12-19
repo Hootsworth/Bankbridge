@@ -13,6 +13,23 @@ MUTED = "#53677B"
 LINE = "#D9E1E7"
 BLUE = "#2452A4"
 TEAL = "#08735D"
+
+PALETTES = {
+    "light": dict(BG=BG, WHITE=WHITE, INK=INK, NAV=NAV, MUTED=MUTED, LINE=LINE, BLUE=BLUE, TEAL=TEAL),
+    "dark": dict(BG="#14181F", WHITE="#1C222B", INK="#E6ECF2", NAV="#0D1117", MUTED="#9AA6B5", LINE="#2C3542", BLUE="#4F80D9", TEAL="#2DA48B"),
+}
+
+
+def apply_theme(root, mode="light"):
+    pal = PALETTES.get(mode, PALETTES["light"])
+    st = ttk.Style(root)
+    st.theme_use("clam")
+    st.configure(".", font=font(), background=pal["WHITE"], foreground=pal["INK"])
+    st.configure("TButton", background=pal["WHITE"], foreground=pal["INK"], bordercolor=pal["LINE"])
+    st.configure("Accent.TButton", background=pal["BLUE"], foreground="#FFFFFF", bordercolor=pal["BLUE"])
+    st.configure("Treeview", background=pal["WHITE"], fieldbackground=pal["WHITE"], foreground=pal["INK"])
+    root.configure(bg=pal["BG"])
+    return pal
 FONT = (
     "Segoe UI"
     if sys.platform == "win32"

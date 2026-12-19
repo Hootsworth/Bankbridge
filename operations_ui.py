@@ -12,17 +12,26 @@ from tax_ui import TaxCentre
 
 from stock_ui import StockView
 from payroll_ui import PayrollView
+from collab_ui import CollaborationView
+from extensions_ui import ExtensionsView
 
 
-class Operations(TaxCentre, StockView, PayrollView):
+class Operations(TaxCentre, StockView, PayrollView, CollaborationView, ExtensionsView):
     def ops_menu(self, head):
         from local_ui import checked
 
         choices = [
+            ("Command palette (Ctrl+K)…", self.command_palette),
+            ("Dashboard & diagnostics…", self.dashboard_view),
+            ("Extensions, API & custom…", self.extensions_view),
+            ("Toggle dark mode", self.toggle_dark_mode),
             ("Inventory…", self.stock),
             ("Job work…", self.job_work),
             ("Employees & attendance…", self.employees_view),
             ("Payroll & compliance…", self.payroll_view),
+            ("CA workspace…", self.ca_workspace_view),
+            ("Multi-user server…", self.multiuser_view),
+            ("Branch sync…", self.branch_sync_view),
             ("Integrated POS…", self.integrated_pos),
             ("Compliance…", self.compliance),
             ("Counter sales", self.counter_sales),
